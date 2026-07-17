@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Distributed Consensus &amp; Replication — a staff-level field guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#14181c;
+    --paper:#f6f7f8;
+    --card:#ffffff;
+    --petrol:#0f5b6b;
+    --petrol-dk:#0a424e;
+    --petrol-tint:#e3eef0;
+    --amber:#9a5b06;
+    --amber-tint:#f6ecdb;
+    --sage:#2f6b45;
+    --sage-tint:#e4efe7;
+    --rose:#9a2f3a;
+    --rose-tint:#f6e3e4;
+    --slate:#57636e;
+    --hair:#e0e4e7;
+    --hair-strong:#cdd3d8;
+    --mono:'IBM Plex Mono',ui-monospace,monospace;
+    --sans:'IBM Plex Sans',system-ui,sans-serif;
+    --display:'Space Grotesk',var(--sans);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--paper);color:var(--ink);
+    font-family:var(--sans);font-size:17px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:920px;margin:0 auto;padding:0 28px}
+
+  /* ---- header ---- */
+  header.masthead{
+    border-bottom:2px solid var(--ink);
+    padding:64px 0 30px;margin-bottom:8px;
+  }
+  .eyebrow{
+    font-family:var(--mono);font-size:12.5px;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--petrol);font-weight:500;
+    display:flex;gap:10px;align-items:center;margin-bottom:22px;
+  }
+  .eyebrow::after{content:"";flex:1;height:1px;background:var(--hair-strong)}
+  h1{
+    font-family:var(--display);font-weight:600;font-size:44px;line-height:1.08;
+    letter-spacing:-.02em;margin:0 0 18px;
+  }
+  h1 .thin{color:var(--slate);font-weight:400}
+  .standfirst{font-size:19px;color:var(--slate);max-width:70ch;margin:0}
+  .meta-row{
+    display:flex;flex-wrap:wrap;gap:8px;margin-top:26px;
+  }
+  .chip{
+    font-family:var(--mono);font-size:12px;padding:4px 11px;border:1px solid var(--hair-strong);
+    border-radius:2px;color:var(--slate);background:var(--card);
+  }
+
+  /* ---- TOC ---- */
+  nav.toc{
+    background:var(--card);border:1px solid var(--hair);border-radius:6px;
+    padding:22px 26px;margin:36px 0 8px;
+  }
+  nav.toc h4{
+    font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--slate);margin:0 0 14px;font-weight:500;
+  }
+  nav.toc ol{margin:0;padding:0;list-style:none;counter-reset:toc;
+    columns:2;column-gap:40px}
+  nav.toc li{counter-increment:toc;margin:0 0 9px;break-inside:avoid;font-size:15.5px}
+  nav.toc li::before{content:counter(toc,decimal-leading-zero);font-family:var(--mono);
+    color:var(--petrol);font-size:12px;margin-right:10px}
+  nav.toc a{color:var(--ink);text-decoration:none;border-bottom:1px solid transparent}
+  nav.toc a:hover{border-bottom-color:var(--petrol)}
+
+  /* ---- sections ---- */
+  section{padding:48px 0;border-bottom:1px solid var(--hair)}
+  .sec-num{font-family:var(--mono);font-size:13px;color:var(--petrol);font-weight:500;
+    letter-spacing:.1em;display:block;margin-bottom:6px}
+  h2{font-family:var(--display);font-weight:600;font-size:30px;letter-spacing:-.015em;
+    margin:0 0 8px;line-height:1.15}
+  h3{font-family:var(--display);font-weight:600;font-size:21px;margin:34px 0 10px;letter-spacing:-.01em}
+  h4{font-family:var(--sans);font-weight:600;font-size:17px;margin:22px 0 6px}
+  p{margin:0 0 16px}
+  a{color:var(--petrol);text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1px}
+  strong{font-weight:600}
+  code{font-family:var(--mono);font-size:.86em;background:var(--petrol-tint);
+    color:var(--petrol-dk);padding:1.5px 6px;border-radius:3px;font-weight:500}
+  .term{font-family:var(--mono);font-weight:500;color:var(--ink);
+    background:linear-gradient(transparent 62%,var(--petrol-tint) 62%);padding:0 1px}
+
+  ul,ol{margin:0 0 16px;padding-left:22px}
+  li{margin:0 0 8px}
+  li::marker{color:var(--petrol)}
+
+  /* ---- lede / callouts ---- */
+  .lede{font-size:19px;color:var(--ink);border-left:3px solid var(--petrol);
+    padding:4px 0 4px 20px;margin:0 0 24px}
+  .note{background:var(--card);border:1px solid var(--hair);border-left:3px solid var(--slate);
+    border-radius:0 6px 6px 0;padding:16px 20px;margin:22px 0;font-size:15.5px}
+  .note.warn{border-left-color:var(--amber);background:var(--amber-tint)}
+  .note.key{border-left-color:var(--petrol);background:var(--petrol-tint)}
+  .note .lbl{font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;
+    font-weight:600;display:block;margin-bottom:5px}
+  .note.warn .lbl{color:var(--amber)}
+  .note.key .lbl{color:var(--petrol)}
+  .note.plain .lbl{color:var(--slate)}
+
+  /* ---- tables ---- */
+  .tbl-wrap{overflow-x:auto;margin:22px 0}
+  table{border-collapse:collapse;width:100%;font-size:15px}
+  th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--hair);vertical-align:top}
+  thead th{font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--slate);font-weight:600;border-bottom:1.5px solid var(--hair-strong);background:var(--card)}
+  tbody tr:hover{background:var(--card)}
+  td.pro{color:var(--sage)}
+  td.con{color:var(--rose)}
+  .tag{font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:2px;white-space:nowrap;font-weight:500}
+  .tag.cp{background:var(--petrol-tint);color:var(--petrol-dk)}
+  .tag.ap{background:var(--amber-tint);color:var(--amber)}
+
+  /* ---- pro/con split ---- */
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:22px 0}
+  .split .col{background:var(--card);border:1px solid var(--hair);border-radius:6px;padding:16px 18px}
+  .split .col h5{margin:0 0 10px;font-family:var(--mono);font-size:12px;letter-spacing:.08em;
+    text-transform:uppercase;font-weight:600}
+  .split .pros h5{color:var(--sage)}
+  .split .cons h5{color:var(--rose)}
+  .split ul{margin:0;padding-left:18px;font-size:15px}
+
+  /* ---- diagram cards ---- */
+  figure{margin:26px 0;background:var(--card);border:1px solid var(--hair);border-radius:8px;
+    padding:22px 20px 14px;overflow:hidden}
+  figure svg{width:100%;height:auto;display:block}
+  figcaption{font-size:14px;color:var(--slate);margin-top:12px;padding-top:12px;
+    border-top:1px solid var(--hair);font-family:var(--sans)}
+  figcaption b{color:var(--ink);font-weight:600}
+
+  /* ---- svg text ---- */
+  .svg-t{font-family:var(--sans);font-size:14px;fill:var(--ink);font-weight:500}
+  .svg-ts{font-family:var(--sans);font-size:12.5px;fill:var(--slate)}
+  .svg-m{font-family:var(--mono);font-size:12px;fill:var(--petrol-dk);font-weight:500}
+
+  /* ---- cheat sheet ---- */
+  .cheat{background:var(--ink);color:#e8ebed;border-radius:8px;padding:8px 4px;margin:24px 0}
+  .cheat .row{padding:16px 24px;border-bottom:1px solid #2a3138}
+  .cheat .row:last-child{border-bottom:none}
+  .cheat .q{font-family:var(--display);font-weight:500;font-size:16.5px;color:#fff;margin:0 0 6px}
+  .cheat .a{margin:0;font-size:15px;color:#b9c1c8;line-height:1.6}
+  .cheat .a code{background:#232a30;color:#7fd4c1}
+
+  /* ---- references ---- */
+  .refs{font-size:14.5px;padding-left:0;list-style:none;counter-reset:ref}
+  .refs li{counter-increment:ref;padding-left:34px;position:relative;margin-bottom:14px}
+  .refs li::before{content:"["counter(ref)"]";position:absolute;left:0;top:0;
+    font-family:var(--mono);font-size:12px;color:var(--petrol);font-weight:500}
+  .refs .src{color:var(--slate);font-style:italic}
+
+  footer{padding:40px 0 70px;color:var(--slate);font-size:14px}
+  footer code{background:var(--card);border:1px solid var(--hair)}
+
+  @media (max-width:680px){
+    h1{font-size:32px}h2{font-size:24px}
+    nav.toc ol{columns:1}
+    .split{grid-template-columns:1fr}
+    body{font-size:16px}
+    .wrap{padding:0 18px}
+  }
+</style>
+</head>
+<body>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Systems design field guide · v1</div>
+    <h1>Distributed consensus &amp; replication<br><span class="thin">how many copies agree, and who gets to decide</span></h1>
+    <p class="standfirst">A staff-level rewrite of the "Day 17" primer — same map, sharper terrain. The goal here is to make the vocabulary precise enough to survive follow-up questions, and to anchor every idea to a real system you can name in an interview.</p>
+    <div class="meta-row">
+      <span class="chip">quorum &amp; W+R&gt;N</span>
+      <span class="chip">sync / async</span>
+      <span class="chip">split-brain</span>
+      <span class="chip">epochs · fencing tokens</span>
+      <span class="chip">Raft / Paxos / 2PC / Saga</span>
+      <span class="chip">Aurora · etcd · Kafka · Dynamo</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<nav class="toc">
+  <h4>Contents</h4>
+  <ol>
+    <li><a href="#model">The one distinction that fixes everything</a></li>
+    <li><a href="#replication">Replication topologies</a></li>
+    <li><a href="#syncasync">Synchronous vs asynchronous</a></li>
+    <li><a href="#quorum">Quorums &amp; the W+R&gt;N rule</a></li>
+    <li><a href="#splitbrain">Split-brain: the failure</a></li>
+    <li><a href="#fencing">Preventing it: epochs &amp; fencing</a></li>
+    <li><a href="#consensus">Consensus algorithms</a></li>
+    <li><a href="#notconsensus">2PC, Saga, MVCC — the impostors</a></li>
+    <li><a href="#cases">Real systems to cite</a></li>
+    <li><a href="#cheat">Interview cheat-sheet</a></li>
+    <li><a href="#refs">References</a></li>
+  </ol>
+</nav>
+
+<!-- ============================================================= -->
+<section id="model">
+  <span class="sec-num">01</span>
+  <h2>The one distinction that fixes everything</h2>
+  <p class="lede">Replication is about <em>keeping copies</em>. Consensus is about <em>agreeing on a decision</em>. Beginners blur them; the blur is where interview answers fall apart.</p>
+
+  <p>The original primer files quorum and two-phase commit under "distributed consensus," which is the most common conceptual slip in this whole topic. Let's separate the two axes cleanly, because almost every design question is really asking you to place a system on both:</p>
+
+  <ul>
+    <li><strong>Replication</strong> answers "if this node dies, does my data survive, and can I still serve it?" It's a <em>durability + availability</em> mechanism. Master-slave, quorum writes, leaderless — these are replication topologies.</li>
+    <li><strong>Consensus</strong> answers "how do N nodes that can crash and be partitioned agree on <em>one</em> value — the next log entry, or who the leader is — such that once decided, it's final?" It's an <em>agreement</em> mechanism. Paxos, Raft, Viewstamped Replication are consensus algorithms.</li>
+  </ul>
+
+  <p>They interlock: a consensus algorithm like Raft <em>uses</em> replication (it replicates a log) and <em>uses</em> a quorum (a majority must ack) to achieve agreement. But a quorum by itself is not consensus, and a replicated database is not automatically consistent. Keep the axes apart and the rest of this guide snaps into place.</p>
+
+  <div class="note key">
+    <span class="lbl">CAP framing — say this early</span>
+    Every choice below is a point on the consistency/availability trade-off. Under a network partition you get <strong>C or A, not both</strong>. "Strong consistency" systems (CP: <code>etcd</code>, Spanner, Aurora within a region) refuse writes rather than diverge. "Highly available" systems (AP: Dynamo, Cassandra) keep taking writes and reconcile conflicts later. Naming which side a design sits on is the fastest way to sound senior.
+  </div>
+</section>
+
+<!-- ============================================================= -->
+<section id="replication">
+  <span class="sec-num">02</span>
+  <h2>Replication topologies</h2>
+  <p>Three shapes, in increasing order of how much they trust no single node.</p>
+
+  <h3>Single-leader (master–slave / primary–replica)</h3>
+  <p>One node — the <span class="term">leader</span> — accepts all writes. <span class="term">Followers</span> stream the leader's change log and serve reads. This is the default in Postgres, MySQL, MongoDB, and Redis. It's simple and gives you a clean linearizable write path, but the leader is a write bottleneck and its failure forces a <span class="term">failover</span> — which is exactly where split-brain lurks (§05).</p>
+
+  <div class="split">
+    <div class="col pros"><h5>Strengths</h5>
+      <ul><li>One writer ⇒ no write-write conflicts</li><li>Read scaling is free (add followers)</li><li>Easy mental model, mature tooling</li></ul>
+    </div>
+    <div class="col cons"><h5>Costs</h5>
+      <ul><li>Write throughput capped by one node</li><li>Failover window = write unavailability</li><li>Async followers serve stale reads</li></ul>
+    </div>
+  </div>
+
+  <h3>Multi-leader</h3>
+  <p>Several nodes accept writes (typical across regions/data centres, or in offline-capable clients). You buy write-locality and partition tolerance, but you inherit <span class="term">write conflicts</span> that need resolution — last-write-wins (lossy), version vectors, or CRDTs. Reach for this only when a single leader's latency or blast radius genuinely hurts.</p>
+
+  <h3>Leaderless (peer-to-peer / Dynamo-style)</h3>
+  <p>No designated leader. A client (or coordinator) writes to <em>many</em> replicas and reads from <em>many</em>, using quorums to decide what's current. This is the Dynamo lineage — Cassandra, Riak, ScyllaDB. The upside is no failover step at all: any node can take the write. The cost is that consistency becomes <em>tunable and probabilistic</em>, and you need anti-entropy (read repair, Merkle-tree sync, hinted handoff) to converge. This is where §04's quorum math earns its keep.</p>
+
+  <div class="note plain">
+    <span class="lbl">Terminology trap</span>
+    "Peer-to-peer" in the primer means <em>leaderless replication</em>, not BitTorrent-style P2P networking. In interviews say "leaderless" or "Dynamo-style" — it signals you know the source.
+  </div>
+</section>
+
+<!-- ============================================================= -->
+<section id="syncasync">
+  <span class="sec-num">03</span>
+  <h2>Synchronous vs asynchronous replication</h2>
+  <p>This is the single knob that trades <strong>durability</strong> against <strong>latency</strong>, and it's independent of topology. It's about <em>when the leader tells the client "done."</em></p>
+
+  <figure>
+    <svg viewBox="0 0 680 300" role="img" aria-label="Timeline comparing synchronous and asynchronous replication">
+      <!-- SYNC -->
+      <text x="20" y="30" class="svg-t" font-weight="600">Synchronous</text>
+      <text x="20" y="48" class="svg-ts">leader waits for replica ack before confirming</text>
+      <!-- lanes -->
+      <line x1="120" y1="70" x2="640" y2="70" stroke="#cdd3d8" stroke-width="1"/>
+      <line x1="120" y1="110" x2="640" y2="110" stroke="#cdd3d8" stroke-width="1"/>
+      <text x="20" y="74" class="svg-m">client</text>
+      <text x="20" y="94" class="svg-m">leader</text>
+      <text x="20" y="114" class="svg-m">replica</text>
+      <!-- write -->
+      <line x1="150" y1="70" x2="150" y2="90" stroke="#0f5b6b" stroke-width="2"/>
+      <polygon points="150,90 146,82 154,82" fill="#0f5b6b"/>
+      <text x="150" y="64" class="svg-ts" text-anchor="middle">write</text>
+      <!-- replicate -->
+      <line x1="150" y1="94" x2="300" y2="110" stroke="#0f5b6b" stroke-width="2"/>
+      <polygon points="300,110 291,107 294,100" fill="#0f5b6b"/>
+      <!-- ack back -->
+      <line x1="300" y1="110" x2="440" y2="94" stroke="#2f6b45" stroke-width="2" stroke-dasharray="4 3"/>
+      <polygon points="440,94 431,97 434,90" fill="#2f6b45"/>
+      <text x="370" y="128" class="svg-ts" text-anchor="middle">ack</text>
+      <!-- confirm to client (late) -->
+      <line x1="440" y1="90" x2="440" y2="70" stroke="#2f6b45" stroke-width="2"/>
+      <polygon points="440,70 436,78 444,78" fill="#2f6b45"/>
+      <text x="470" y="66" class="svg-ts">"done" — safe, but slow</text>
+
+      <!-- divider -->
+      <line x1="20" y1="160" x2="660" y2="160" stroke="#e0e4e7" stroke-width="1"/>
+
+      <!-- ASYNC -->
+      <text x="20" y="192" class="svg-t" font-weight="600">Asynchronous</text>
+      <text x="20" y="210" class="svg-ts">leader confirms immediately; replica catches up later</text>
+      <line x1="120" y1="232" x2="640" y2="232" stroke="#cdd3d8" stroke-width="1"/>
+      <line x1="120" y1="272" x2="640" y2="272" stroke="#cdd3d8" stroke-width="1"/>
+      <text x="20" y="236" class="svg-m">client</text>
+      <text x="20" y="256" class="svg-m">leader</text>
+      <text x="20" y="276" class="svg-m">replica</text>
+      <line x1="150" y1="232" x2="150" y2="252" stroke="#0f5b6b" stroke-width="2"/>
+      <polygon points="150,252 146,244 154,244" fill="#0f5b6b"/>
+      <text x="150" y="226" class="svg-ts" text-anchor="middle">write</text>
+      <!-- immediate confirm -->
+      <line x1="150" y1="252" x2="230" y2="232" stroke="#2f6b45" stroke-width="2"/>
+      <polygon points="230,232 221,235 224,228" fill="#2f6b45"/>
+      <text x="250" y="228" class="svg-ts">"done" — fast</text>
+      <!-- lazy replicate -->
+      <line x1="150" y1="256" x2="430" y2="272" stroke="#9a5b06" stroke-width="2" stroke-dasharray="4 3"/>
+      <polygon points="430,272 421,269 424,262" fill="#9a5b06"/>
+      <text x="300" y="290" class="svg-ts" text-anchor="middle">replicates lazily — window of loss here</text>
+    </svg>
+    <figcaption><b>The gap that matters:</b> in async, everything between "done" and the replica catching up is data that vanishes if the leader dies. That window is your <b>RPO</b> (recovery point objective).</figcaption>
+  </figure>
+
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr><th>Dimension</th><th>Synchronous</th><th>Asynchronous</th></tr></thead>
+    <tbody>
+      <tr><td>Durability on leader loss</td><td class="pro">No acknowledged data lost</td><td class="con">Un-replicated writes lost (RPO &gt; 0)</td></tr>
+      <tr><td>Write latency</td><td class="con">Leader + slowest acked replica</td><td class="pro">Leader only</td></tr>
+      <tr><td>Availability if a replica stalls</td><td class="con">Write can block / stall</td><td class="pro">Unaffected</td></tr>
+      <tr><td>Fit</td><td>Ledgers, balances, orders</td><td>Feeds, timelines, analytics</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="note warn">
+    <span class="lbl">The move senior engineers make</span>
+    Pure sync-to-<em>all</em> is fragile (one slow replica stalls every write) and pure async risks loss. Real systems pick a middle: <strong>quorum</strong> replication (§04) or <strong>semi-sync</strong> — wait for <em>one</em> replica, not all. Postgres calls this <code>synchronous_commit</code> with a quorum <code>synchronous_standby_names</code>; Kafka expresses it as <code>acks=all</code> + <code>min.insync.replicas</code>. Name one of these and you've shown you've operated it, not just read about it.
+  </div>
+</section>
+
+<!-- ============================================================= -->
+<section id="quorum">
+  <span class="sec-num">04</span>
+  <h2>Quorums &amp; the W + R &gt; N rule</h2>
+  <p class="lede">A quorum is the smallest set of nodes that must participate for an operation to count. Its whole job is to guarantee that any read set and any write set <em>overlap</em> — so a reader is mathematically forced to see the latest write.</p>
+
+  <p>For <code>N</code> replicas, require <code>W</code> nodes to ack a write and <code>R</code> nodes to respond to a read. The overlap guarantee is:</p>
+
+  <figure>
+    <svg viewBox="0 0 680 250" role="img" aria-label="Overlap between write quorum and read quorum in a five node cluster">
+      <text x="340" y="34" class="svg-t" text-anchor="middle" font-weight="600">N = 5,  W = 3,  R = 3  →  W + R = 6 &gt; 5  ✓ overlap guaranteed</text>
+      <!-- five nodes -->
+      <g>
+        <circle cx="120" cy="120" r="34" fill="#e3eef0" stroke="#0f5b6b" stroke-width="1.5"/>
+        <circle cx="230" cy="120" r="34" fill="#e3eef0" stroke="#0f5b6b" stroke-width="1.5"/>
+        <circle cx="340" cy="120" r="34" fill="#e4efe7" stroke="#2f6b45" stroke-width="2.5"/>
+        <circle cx="450" cy="120" r="34" fill="#f6ecdb" stroke="#9a5b06" stroke-width="1.5"/>
+        <circle cx="560" cy="120" r="34" fill="#f6ecdb" stroke="#9a5b06" stroke-width="1.5"/>
+        <text x="120" y="125" class="svg-m" text-anchor="middle">n1</text>
+        <text x="230" y="125" class="svg-m" text-anchor="middle">n2</text>
+        <text x="340" y="125" class="svg-m" text-anchor="middle">n3</text>
+        <text x="450" y="125" class="svg-m" text-anchor="middle">n4</text>
+        <text x="560" y="125" class="svg-m" text-anchor="middle">n5</text>
+      </g>
+      <!-- write bracket -->
+      <path d="M86 168 Q86 178 96 178 L254 178 Q264 178 264 168" fill="none" stroke="#0f5b6b" stroke-width="1.5"/>
+      <text x="175" y="200" class="svg-m" text-anchor="middle" fill="#0f5b6b">W: n1 n2 n3</text>
+      <!-- read bracket -->
+      <path d="M306 72 Q306 62 316 62 L584 62 Q594 62 594 72" fill="none" stroke="#9a5b06" stroke-width="1.5"/>
+      <text x="450" y="52" class="svg-m" text-anchor="middle" fill="#9a5b06">R: n3 n4 n5</text>
+      <!-- overlap callout -->
+      <text x="340" y="232" class="svg-ts" text-anchor="middle"><tspan fill="#2f6b45" font-weight="600">n3</tspan> is in both sets — the read cannot miss the write</text>
+    </svg>
+    <figcaption><b>W + R &gt; N</b> forces at least one node to be in both the write and read quorum. That shared node carries the newest value (highest version), so the reader detects it. Set <b>W + R ≤ N</b> and you've opted into possibly-stale reads.</figcaption>
+  </figure>
+
+  <p>The two other invariants that come up as follow-ups:</p>
+  <ul>
+    <li><code>W &gt; N/2</code> for writes prevents two write quorums from both succeeding on disjoint majorities — this is what actually blocks two "winners" (the anti-split-brain property). With <code>N=5</code>, <code>W=3</code>: you cannot form two disjoint sets of 3.</li>
+    <li>Tuning the dials: <code>R=1, W=N</code> gives fast reads / slow durable writes; <code>W=1, R=N</code> the reverse. Dynamo-style stores let you set these <em>per request</em>.</li>
+    <li>Version reconciliation: quorum reads can return multiple versions; the system resolves via timestamps/version vectors. Overlap guarantees you <em>see</em> the latest, not that the store auto-merges it.</li>
+  </ul>
+
+  <div class="note key">
+    <span class="lbl">Say the number</span>
+    "Aurora replicates each storage segment 6 ways across 3 AZs and needs <strong>4 of 6</strong> to ack a write" — that's <code>N=6, W=4</code>, chosen so a write survives losing an entire AZ (2 nodes) <em>plus</em> one more node, while reads (<code>R=3</code>) still overlap. Concrete numbers like this are worth more than a paragraph of theory. <span class="src">[6]</span>
+  </div>
+</section>
+
+<!-- ============================================================= -->
+<section id="splitbrain">
+  <span class="sec-num">05</span>
+  <h2>Split-brain: the failure you're defending against</h2>
+  <p>A <span class="term">split-brain</span> happens when a network partition severs a cluster and <em>more than one node believes it is the leader</em>. Both accept writes, both diverge, and now you have two histories that cannot be cleanly merged — the cardinal sin for anything needing correctness (balances, inventory, orders).</p>
+
+  <figure>
+    <svg viewBox="0 0 680 260" role="img" aria-label="A network partition causes an old leader and a newly promoted leader to both accept writes">
+      <text x="340" y="28" class="svg-t" text-anchor="middle" font-weight="600">A partition, then two "leaders"</text>
+      <!-- partition line -->
+      <line x1="340" y1="55" x2="340" y2="230" stroke="#9a2f3a" stroke-width="2" stroke-dasharray="6 5"/>
+      <text x="340" y="248" class="svg-m" text-anchor="middle" fill="#9a2f3a">network partition</text>
+
+      <!-- left side: old leader still alive -->
+      <rect x="60" y="70" width="180" height="52" rx="8" fill="#f6e3e4" stroke="#9a2f3a" stroke-width="1.5"/>
+      <text x="150" y="92" class="svg-t" text-anchor="middle">Old leader</text>
+      <text x="150" y="110" class="svg-ts" text-anchor="middle">didn't notice it's isolated</text>
+
+      <rect x="70" y="150" width="70" height="40" rx="6" fill="#fff" stroke="#cdd3d8"/>
+      <rect x="160" y="150" width="70" height="40" rx="6" fill="#fff" stroke="#cdd3d8"/>
+      <text x="105" y="174" class="svg-ts" text-anchor="middle">client A</text>
+      <text x="195" y="174" class="svg-ts" text-anchor="middle">follower</text>
+      <line x1="150" y1="122" x2="150" y2="150" stroke="#9a2f3a" stroke-width="1.5"/>
+      <text x="150" y="140" class="svg-m" text-anchor="middle" fill="#9a2f3a">writes X=1</text>
+
+      <!-- right side: promoted leader -->
+      <rect x="440" y="70" width="180" height="52" rx="8" fill="#e3eef0" stroke="#0f5b6b" stroke-width="1.5"/>
+      <text x="530" y="92" class="svg-t" text-anchor="middle">Promoted leader</text>
+      <text x="530" y="110" class="svg-ts" text-anchor="middle">majority elected it</text>
+
+      <rect x="450" y="150" width="70" height="40" rx="6" fill="#fff" stroke="#cdd3d8"/>
+      <rect x="540" y="150" width="70" height="40" rx="6" fill="#fff" stroke="#cdd3d8"/>
+      <text x="485" y="174" class="svg-ts" text-anchor="middle">client B</text>
+      <text x="575" y="174" class="svg-ts" text-anchor="middle">follower</text>
+      <line x1="530" y1="122" x2="530" y2="150" stroke="#0f5b6b" stroke-width="1.5"/>
+      <text x="530" y="140" class="svg-m" text-anchor="middle" fill="#0f5b6b">writes X=2</text>
+    </svg>
+    <figcaption><b>Both sides think they're right.</b> When the partition heals, <code>X=1</code> and <code>X=2</code> collide. Prevention means guaranteeing at most one side can <em>commit</em> — which is precisely what a majority quorum plus fencing achieves.</figcaption>
+  </figure>
+
+  <p>Why it happens, mechanically: failover is triggered by <em>suspected</em> failure, and you can't distinguish "leader crashed" from "leader is fine but I can't reach it." A too-eager promotion during a transient partition creates a second leader before the first has stepped down. Three defensive layers stack up (defence in depth) <span class="src">[5]</span>:</p>
+
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr><th>Layer</th><th>Mechanism</th><th>What it stops</th></tr></thead>
+    <tbody>
+      <tr><td>1 · Agreement</td><td>Majority quorum / consensus (Raft, Paxos)</td><td>A minority partition can't elect a leader or commit</td></tr>
+      <tr><td>2 · Fencing</td><td>Epochs/terms, fencing tokens, STONITH</td><td>A stale leader that <em>was</em> valid can't touch shared state</td></tr>
+      <tr><td>3 · Reconciliation</td><td>LWW, version vectors, CRDTs</td><td>Cleans up <em>after</em> divergence (AP systems live here)</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>CP systems (etcd, ZooKeeper, Spanner) invest in layers 1–2 to never reach layer 3, accepting downtime during partitions. AP systems (Dynamo, Cassandra) accept divergence and invest in layer 3.</p>
+</section>
+
+<!-- ============================================================= -->
+<section id="fencing">
+  <span class="sec-num">06</span>
+  <h2>Preventing it: epochs, terms &amp; fencing tokens</h2>
+  <p>Quorum stops a minority from <em>winning an election</em>. But there's a subtler failure: a node that was legitimately the leader, then paused (GC, VM freeze, long syscall) long enough to be replaced, wakes up still believing it's leader and issues a write. It's not in a minority — it's a ghost from a previous epoch. This is what <span class="term">fencing</span> defends against.</p>
+
+  <h3>The monotonic epoch (a.k.a. term / generation number)</h3>
+  <p>Every leadership takes a strictly increasing number: Raft calls it the <span class="term">term</span>, ZooKeeper the <span class="term">epoch</span>, Kafka the <span class="term">leader epoch</span>, Aurora storage a membership <span class="term">epoch</span>. The rule is uniform: <strong>a resource rejects any request stamped with an epoch lower than the highest it has seen.</strong> The ghost leader's write carries an old term, so it's refused — no timeout, no coordination, purely local rejection.</p>
+
+  <figure>
+    <svg viewBox="0 0 680 250" role="img" aria-label="A fencing token increments on each leader change and the storage rejects stale tokens">
+      <text x="340" y="28" class="svg-t" text-anchor="middle" font-weight="600">Fencing token: storage rejects anything stale</text>
+      <!-- leader 1 -->
+      <rect x="40" y="60" width="150" height="46" rx="8" fill="#f6ecdb" stroke="#9a5b06" stroke-width="1.5"/>
+      <text x="115" y="80" class="svg-t" text-anchor="middle">Leader (old)</text>
+      <text x="115" y="98" class="svg-ts" text-anchor="middle">paused, then woke</text>
+      <!-- leader 2 -->
+      <rect x="40" y="150" width="150" height="46" rx="8" fill="#e3eef0" stroke="#0f5b6b" stroke-width="1.5"/>
+      <text x="115" y="170" class="svg-t" text-anchor="middle">Leader (new)</text>
+      <text x="115" y="188" class="svg-ts" text-anchor="middle">elected while it slept</text>
+      <!-- tokens -->
+      <text x="255" y="78" class="svg-m" fill="#9a5b06">token = 33</text>
+      <text x="255" y="168" class="svg-m" fill="#0f5b6b">token = 34</text>
+      <!-- arrows to storage -->
+      <line x1="330" y1="78" x2="470" y2="112" stroke="#9a5b06" stroke-width="2" stroke-dasharray="4 3"/>
+      <line x1="330" y1="168" x2="470" y2="134" stroke="#0f5b6b" stroke-width="2"/>
+      <!-- storage -->
+      <rect x="480" y="90" width="170" height="66" rx="8" fill="#fff" stroke="#14181c" stroke-width="1.5"/>
+      <text x="565" y="115" class="svg-t" text-anchor="middle">Shared storage</text>
+      <text x="565" y="134" class="svg-m" text-anchor="middle">max seen: 34</text>
+      <!-- verdicts -->
+      <text x="405" y="86" class="svg-m" fill="#9a2f3a" text-anchor="middle">✗ 33 &lt; 34</text>
+      <text x="405" y="162" class="svg-m" fill="#2f6b45" text-anchor="middle">✓ 34</text>
+      <text x="565" y="182" class="svg-ts" text-anchor="middle">token 33 rejected — no split-brain write</text>
+    </svg>
+    <figcaption><b>Why the lock alone isn't enough:</b> a lock says "you held it when you asked." A fencing token, checked at the <b>resource</b>, says "you still hold it now." Kleppmann's argument is that correctness-critical locking <em>requires</em> this monotonic token, and that Redlock's failure to produce one is disqualifying for correctness use-cases. <span class="src">[4]</span></figcaption>
+  </figure>
+
+  <h3>Lease- and lock-based fencing — and its clock problem</h3>
+  <p>A cheaper alternative to full consensus is a <span class="term">lease</span>: a lock with a TTL (Redis <code>SET NX PX</code>, single-node; Redlock across 5 nodes; ZooKeeper ephemeral znodes). The catch, per Kleppmann <span class="src">[4]</span>: lease safety rests on timing assumptions — bounded clock drift, bounded network delay, bounded process pauses. A GC pause longer than the TTL means the holder thinks it still owns the lock while a new holder has taken over. Without a fencing token enforced at the resource, that's a split-brain write. His verdict: use single-node Redis locks for <em>efficiency</em> (best-effort), but for <em>correctness</em> use a real consensus system (ZooKeeper/etcd) <em>and</em> enforce fencing tokens.</p>
+
+  <div class="note warn">
+    <span class="lbl">Cross-region caveat worth knowing</span>
+    Fencing is airtight only where the resource can actually see and reject the stale epoch. Aurora <strong>Global Database</strong> cross-region failover documents that fencing writes at the old primary Region is <em>best-effort</em> — a partition can delay the "stop writes" signal, so writes may momentarily be accepted in the old Region, risking split-brain. <span class="src">[7]</span> Great "where does this break?" answer.
+  </div>
+</section>
+
+<!-- ============================================================= -->
+<section id="consensus">
+  <span class="sec-num">07</span>
+  <h2>Consensus algorithms — the real thing</h2>
+  <p class="lede">Consensus: a set of nodes agree on one value from proposed values, such that the decision is unanimous, final, and reached even if a minority crashes. Everything else in this guide is scaffolding around this core problem.</p>
+
+  <h3>Leader election is a consensus problem</h3>
+  <p>Electing a leader <em>is</em> agreeing on a value ("who is leader for term T"). Do it with a majority vote tied to a monotonic term, and you get the anti-split-brain guarantee for free: two candidates can't both win a majority in the same term, and a new term always supersedes an old one.</p>
+
+  <h3>Raft &amp; Paxos</h3>
+  <p>Paxos (Lamport) is the theoretical foundation; it's correct but famously hard to implement. Raft (Ongaro &amp; Ousterhout, 2014) was explicitly designed to be <em>understandable</em> while producing a result equivalent to multi-Paxos and being as efficient <span class="src">[1]</span>. Raft's insight is decomposition — it splits consensus into three separable sub-problems:</p>
+  <ul>
+    <li><strong>Leader election</strong> — randomized timeouts elect one leader per term; a candidate needs a majority.</li>
+    <li><strong>Log replication</strong> — the leader appends entries and replicates; an entry commits once a majority has it.</li>
+    <li><strong>Safety</strong> — only a node with an up-to-date log can win, so committed entries are never lost.</li>
+  </ul>
+  <p>The fault-tolerance envelope: with <code>2f+1</code> nodes you tolerate <code>f</code> failures — 5 nodes survive 2 down, and if more fail the system <em>halts</em> rather than returning a wrong answer <span class="src">[1]</span>. This is the CP posture in one sentence. Used in <code>etcd</code> (Kubernetes' brain), Consul, TiKV, CockroachDB, YugabyteDB.</p>
+
+  <figure>
+    <svg viewBox="0 0 680 210" role="img" aria-label="Raft leader lifecycle from follower to candidate to leader across terms">
+      <text x="340" y="26" class="svg-t" text-anchor="middle" font-weight="600">Raft: one leader per term, majority elects</text>
+      <!-- states -->
+      <rect x="40" y="70" width="150" height="56" rx="10" fill="#fff" stroke="#57636e" stroke-width="1.5"/>
+      <text x="115" y="94" class="svg-t" text-anchor="middle">Follower</text>
+      <text x="115" y="112" class="svg-ts" text-anchor="middle">awaits heartbeat</text>
+
+      <rect x="265" y="70" width="150" height="56" rx="10" fill="#f6ecdb" stroke="#9a5b06" stroke-width="1.5"/>
+      <text x="340" y="94" class="svg-t" text-anchor="middle">Candidate</text>
+      <text x="340" y="112" class="svg-ts" text-anchor="middle">requests votes, term+1</text>
+
+      <rect x="490" y="70" width="150" height="56" rx="10" fill="#e3eef0" stroke="#0f5b6b" stroke-width="1.5"/>
+      <text x="565" y="94" class="svg-t" text-anchor="middle">Leader</text>
+      <text x="565" y="112" class="svg-ts" text-anchor="middle">replicates log</text>
+
+      <!-- arrows -->
+      <line x1="190" y1="98" x2="263" y2="98" stroke="#14181c" stroke-width="1.5"/>
+      <polygon points="263,98 255,94 255,102" fill="#14181c"/>
+      <text x="226" y="90" class="svg-ts" text-anchor="middle">timeout</text>
+
+      <line x1="415" y1="98" x2="488" y2="98" stroke="#14181c" stroke-width="1.5"/>
+      <polygon points="488,98 480,94 480,102" fill="#14181c"/>
+      <text x="451" y="90" class="svg-ts" text-anchor="middle">wins majority</text>
+
+      <!-- back arrow leader->follower -->
+      <path d="M565 126 Q565 175 340 175 Q115 175 115 128" fill="none" stroke="#9a2f3a" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <polygon points="115,128 111,136 119,136" fill="#9a2f3a"/>
+      <text x="340" y="192" class="svg-ts" text-anchor="middle" fill="#9a2f3a">sees higher term → steps down (self-healing, no external fencer needed)</text>
+    </svg>
+    <figcaption><b>Self-fencing:</b> because a leader steps down the instant it sees a higher term, Raft needs no external STONITH — the term number <em>is</em> the fencing token. That's the elegance the paper is named for.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================================================= -->
+<section id="notconsensus">
+  <span class="sec-num">08</span>
+  <h2>The impostors: 2PC, Saga &amp; MVCC</h2>
+  <p>The primer lists these under "consensus." They're related but categorically different — worth getting right because the distinction is a classic interview probe.</p>
+
+  <h3>Two-phase commit (2PC) — atomic commitment, not consensus</h3>
+  <p>2PC gets all participants in a distributed transaction to commit-or-abort atomically. Phase 1: coordinator asks "can you commit?"; everyone votes. Phase 2: if all voted yes, commit; else abort. It looks like consensus but differs on the point that matters: <strong>2PC is blocking and not partition-tolerant</strong>. If the coordinator dies after participants vote yes, they're stuck holding locks with no safe way forward — the system stalls. Consensus algorithms specifically survive this by not depending on any single coordinator. 2PC is fine within a tightly-coupled boundary (a single DB's distributed transaction) and dangerous across independent services. Its stricter cousin, 3PC, reduces blocking but adds latency and still fails under partitions.</p>
+
+  <div class="split">
+    <div class="col pros"><h5>2PC gives you</h5>
+      <ul><li>True atomicity across nodes</li><li>Simple to reason about when healthy</li></ul>
+    </div>
+    <div class="col cons"><h5>2PC costs you</h5>
+      <ul><li>Coordinator is a single point of stall</li><li>Locks held across the round-trip</li><li>Not partition-tolerant → poor fit across services</li></ul>
+    </div>
+  </div>
+
+  <h3>Saga — long-lived transactions via compensation</h3>
+  <p>When a business transaction spans services (book flight → book hotel → charge card), you can't hold locks for the whole thing. A Saga breaks it into local transactions, each with a <span class="term">compensating action</span> that semantically undoes it. If step 3 fails, you run the compensations for steps 2 and 1 (cancel hotel, release flight). It trades atomicity for availability and eventual consistency. Two flavours:</p>
+  <ul>
+    <li><strong>Orchestration</strong> — a central coordinator (e.g. Temporal) drives each step and its compensation. Explicit state, strong auditability, deterministic replay. Preferred for complex payment flows where you must trace and reason about the full transaction.</li>
+    <li><strong>Choreography</strong> — services react to each other's events, no central brain. Loosely coupled, no bottleneck, but the full transaction state is smeared across event logs and harder to reason about. Better for simpler, few-step flows.</li>
+  </ul>
+
+  <h3>MVCC — concurrency control, a different axis entirely</h3>
+  <p>Multi-version concurrency control keeps multiple versions of a row so readers never block writers and vice-versa — a reader sees a consistent snapshot while a writer creates a new version. This is <em>isolation</em> within one database (how Postgres, MySQL/InnoDB, and Oracle implement snapshot isolation), not agreement across nodes. It shares the word "version" with quorum reconciliation but solves an unrelated problem. Filing it under distributed consensus is a category error.</p>
+
+  <div class="note key">
+    <span class="lbl">Clean one-liners for the panel</span>
+    <strong>Consensus</strong> = agree on one value, partition-tolerant, final. <strong>2PC</strong> = atomic commit, blocking, not partition-tolerant. <strong>Saga</strong> = eventual consistency via compensation, for cross-service flows. <strong>MVCC</strong> = snapshot isolation inside one node. <strong>Quorum</strong> = overlap guarantee for replicated reads/writes.
+  </div>
+</section>
+
+<!-- ============================================================= -->
+<section id="cases">
+  <span class="sec-num">09</span>
+  <h2>Real systems to cite</h2>
+  <p>Naming how a production system composes these primitives is the difference between "read a blog" and "operated this." Five worth memorizing:</p>
+
+  <div class="tbl-wrap">
+  <table>
+    <thead><tr><th>System</th><th>Posture</th><th>How it composes the primitives</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><strong>etcd</strong><br><span class="svg-ts">/ Consul / TiKV</span></td>
+        <td><span class="tag cp">CP</span></td>
+        <td>Raft for both leader election and log replication. Majority quorum; halts under minority partition rather than diverging. Kubernetes' control-plane state of record. <span class="src">[1]</span></td>
+      </tr>
+      <tr>
+        <td><strong>Amazon Aurora</strong></td>
+        <td><span class="tag cp">CP</span></td>
+        <td>Single writer chosen by the control plane (not a vote). Storage replicated 6× across 3 AZs, <code>W=4/6</code> quorum for durability. Split-brain prevented by <em>membership epochs</em> fencing a stale writer via the same quorum — deliberately avoiding full consensus on the write path for throughput. <span class="src">[6]</span></td>
+      </tr>
+      <tr>
+        <td><strong>Apache Kafka</strong></td>
+        <td><span class="tag cp">CP*</span></td>
+        <td>Per-partition leader + <span class="term">ISR</span> (in-sync replicas). <code>acks=all</code> + <code>min.insync.replicas</code> is tunable quorum durability; <em>leader epochs</em> fence stale leaders and drive follower log truncation on recovery. <code>unclean.leader.election=false</code> keeps it CP. <span class="src">[2]</span></td>
+      </tr>
+      <tr>
+        <td><strong>DynamoDB / Cassandra</strong></td>
+        <td><span class="tag ap">AP</span></td>
+        <td>Leaderless, Dynamo-lineage. Per-request tunable <code>R</code>/<code>W</code>; overlap for strong reads (<code>R+W&gt;N</code>) or fast eventual reads. Anti-entropy via read repair, hinted handoff, Merkle sync. Reconciliation (layer 3) instead of prevention. <span class="src">[3]</span></td>
+      </tr>
+      <tr>
+        <td><strong>Google Spanner</strong></td>
+        <td><span class="tag cp">CP</span></td>
+        <td>Paxos groups per shard for replication + election; TrueTime (bounded clock uncertainty via GPS/atomic clocks) enables external consistency at global scale. The "throw hardware at the clock problem" answer.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+  <p style="font-size:14px;color:var(--slate)">* Kafka is CP for committed data with a proper config, but availability degrades under partition when ISR shrinks below <code>min.insync.replicas</code> — producers get <code>NotEnoughReplicasException</code> rather than risking loss. <span class="src">[2]</span></p>
+</section>
+
+<!-- ============================================================= -->
+<section id="cheat">
+  <span class="sec-num">10</span>
+  <h2>Interview cheat-sheet</h2>
+  <p>The follow-ups that separate answers, with the crisp response.</p>
+
+  <div class="cheat">
+    <div class="row">
+      <p class="q">"Is a quorum the same as consensus?"</p>
+      <p class="a">No. A quorum is an <em>overlap guarantee</em> for replicated reads/writes (<code>W+R&gt;N</code>). Consensus is <em>agreeing on one final value</em> despite crashes and partitions. Consensus algorithms use quorums internally, but a quorum store (Dynamo) provides no agreement — it can return conflicting versions.</p>
+    </div>
+    <div class="row">
+      <p class="q">"Why does a majority quorum prevent split-brain but async replication doesn't?"</p>
+      <p class="a">A majority (<code>W&gt;N/2</code>) makes two disjoint winning sets impossible, so at most one side commits. Async replication has no such gate — a promoted replica and a lagging old leader can both accept writes.</p>
+    </div>
+    <div class="row">
+      <p class="q">"A lock guarantees mutual exclusion, so why do I need a fencing token?"</p>
+      <p class="a">The lock says you held it <em>when you asked</em>. A GC pause can outlive the lease, so by the time your write lands, someone else holds it. The monotonic token, checked <em>at the resource</em>, rejects your stale write. Kleppmann's core point.</p>
+    </div>
+    <div class="row">
+      <p class="q">"Why not just use 2PC across microservices?"</p>
+      <p class="a">2PC blocks: a dead coordinator strands participants holding locks, and it isn't partition-tolerant. Across independent services use a Saga (compensation, eventual consistency) — orchestrated if you need auditability and traceable state.</p>
+    </div>
+    <div class="row">
+      <p class="q">"How does Aurora avoid split-brain without running Raft on writes?"</p>
+      <p class="a">Single writer picked by the control plane, plus <code>4/6</code> storage quorum for durability, plus membership <em>epochs</em> that fence a stale writer at the storage layer. It reuses the quorum it already needs, dodging per-write consensus cost. Weak spot: cross-region Global Database failover, where fencing is best-effort.</p>
+    </div>
+    <div class="row">
+      <p class="q">"CP or AP — which and why?"</p>
+      <p class="a">Depends on the invariant. Money, inventory, uniqueness → CP, refuse writes under partition (etcd, Spanner, Aurora). Feeds, carts, presence → AP, stay up and reconcile (Dynamo, Cassandra). State the invariant first, then the posture follows.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================= -->
+<section id="refs" style="border-bottom:none">
+  <span class="sec-num">11</span>
+  <h2>References</h2>
+  <ol class="refs">
+    <li>Ongaro, D. &amp; Ousterhout, J. <em>In Search of an Understandable Consensus Algorithm (Extended Version)</em>. USENIX ATC 2014 (Best Paper). <span class="src">raft.github.io/raft.pdf</span> — <a href="https://raft.github.io/">raft.github.io</a></li>
+    <li>Confluent / Apache Kafka. <em>Kafka Replication</em> (ISR, <code>acks</code>, leader epoch, high-watermark). <a href="https://docs.confluent.io/kafka/design/replication.html">docs.confluent.io/kafka/design/replication.html</a></li>
+    <li>DeCandia, G. et al. <em>Dynamo: Amazon's Highly Available Key-value Store</em>. SOSP 2007 — the leaderless / tunable-quorum lineage behind Cassandra &amp; DynamoDB.</li>
+    <li>Kleppmann, M. <em>How to do distributed locking</em> (fencing tokens, the Redlock critique). <a href="https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html">martin.kleppmann.com</a> · see also <em>Designing Data-Intensive Applications</em>, ch. 5, 8–9.</li>
+    <li>Sarma, G. <em>How Split Brain Happens in Distributed Databases</em> — the three-layer defence framing (consensus → fencing → reconciliation). Referenced for structure.</li>
+    <li>Verbitski, A. et al. <em>Amazon Aurora: Design Considerations for High Throughput Cloud-Native Relational Databases</em>. SIGMOD 2017–18 — quorum I/O and membership epochs avoiding distributed consensus. <a href="https://pages.cs.wisc.edu/~yxy/cs839-s20/papers/aurora-sigmod-18.pdf">aurora-sigmod-18.pdf</a></li>
+    <li>AWS. <em>Using switchover or failover in Amazon Aurora Global Database</em> (best-effort cross-region write fencing / split-brain caveat). <a href="https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-global-database-disaster-recovery.html">docs.aws.amazon.com</a></li>
+    <li>Original source rewritten here: Vincent Tommi, <em>Understanding Distributed Consensus and Data Replication — Day 17</em>, dev.to.</li>
+  </ol>
+</section>
+
+<footer>
+  <p>Built as an expanded, interview-grade rewrite of the Day-17 primer. Terminology corrected where the source conflated <code>quorum</code> / <code>2PC</code> with consensus. Verify config specifics (<code>min.insync.replicas</code>, Aurora quorum sizes) against current vendor docs before quoting exact numbers in an interview — they occasionally change.</p>
+</footer>
+
+</div>
+</body>
+</html>
