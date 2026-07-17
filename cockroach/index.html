@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CockroachDB, from the inside — a systems deep dive</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#E9EDEB; --ink:#17282E; --ink-soft:#43565B; --muted:#6C7D7E;
+    --line:#CBD5D0; --line-soft:#DBE2DE;
+    --petrol:#0B1D25; --petrol-2:#123039;
+    --teal:#0E7C7B; --teal-deep:#0A5F5E;
+    --amber:#DE861C; --amber-soft:#F0B458;
+    --crimson:#C6413A; --on-dark:#DCE8E6; --on-dark-soft:#8FA6A6;
+    --maxw:760px;
+    --disp:'Space Grotesk',sans-serif;
+    --body:'IBM Plex Sans',sans-serif;
+    --mono:'IBM Plex Mono',ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:var(--body); font-size:17px; line-height:1.62;
+    -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+  }
+  ::selection{background:var(--amber);color:#1a1205}
+
+  /* ---------- layout ---------- */
+  .shell{display:grid; grid-template-columns:248px 1fr; gap:0; max-width:1280px; margin:0 auto;}
+  aside{position:sticky; top:0; align-self:start; height:100vh; padding:34px 26px 34px 34px; border-right:1px solid var(--line); overflow-y:auto;}
+  main{min-width:0; padding:0 34px;}
+  .col{max-width:var(--maxw); margin:0 auto;}
+  @media (max-width:900px){
+    .shell{grid-template-columns:1fr}
+    aside{position:static; height:auto; border-right:none; border-bottom:1px solid var(--line); padding:22px 22px 8px;}
+    main{padding:0 20px}
+    body{font-size:16px}
+  }
+
+  /* ---------- sidebar ---------- */
+  .brand{font-family:var(--mono); font-size:11px; letter-spacing:.22em; text-transform:uppercase; color:var(--teal-deep); font-weight:600;}
+  .brand b{color:var(--amber)}
+  .toc{margin-top:26px; list-style:none; padding:0; font-family:var(--mono); font-size:12.5px;}
+  .toc li{margin:0}
+  .toc a{display:flex; gap:11px; padding:6px 0; color:var(--ink-soft); text-decoration:none; border-bottom:1px solid transparent; transition:color .15s;}
+  .toc a:hover{color:var(--teal)}
+  .toc a .n{color:var(--muted); min-width:20px}
+  .side-meta{margin-top:26px; font-family:var(--mono); font-size:11px; line-height:1.7; color:var(--muted);}
+  @media (max-width:900px){aside{display:flex; flex-direction:column} .toc{columns:2; margin-top:16px} .side-meta{display:none}}
+
+  /* ---------- hero ---------- */
+  .hero{margin:0 -34px 0; background:var(--petrol); color:var(--on-dark); padding:88px 34px 74px; position:relative; overflow:hidden;}
+  @media (max-width:900px){.hero{margin:0 -20px; padding:60px 20px 52px}}
+  .hero .grid-bg{position:absolute; inset:0; opacity:.5;
+    background-image:linear-gradient(#ffffff0d 1px,transparent 1px),linear-gradient(90deg,#ffffff0d 1px,transparent 1px);
+    background-size:34px 34px; -webkit-mask-image:radial-gradient(120% 90% at 78% 8%,#000 0%,transparent 72%); mask-image:radial-gradient(120% 90% at 78% 8%,#000 0%,transparent 72%);}
+  .hero .inner{position:relative; max-width:var(--maxw); margin:0 auto;}
+  .kicker{font-family:var(--mono); font-size:12px; letter-spacing:.2em; text-transform:uppercase; color:var(--amber-soft); margin:0 0 22px;}
+  .hero h1{font-family:var(--disp); font-weight:600; font-size:clamp(34px,6.2vw,60px); line-height:1.02; letter-spacing:-.02em; margin:0 0 22px; color:#fff;}
+  .hero h1 em{font-style:normal; color:var(--amber-soft)}
+  .hero .lede{font-size:clamp(17px,2.4vw,20px); color:var(--on-dark); max-width:60ch; margin:0 0 30px;}
+  .hero .facts{display:flex; flex-wrap:wrap; gap:10px 8px; font-family:var(--mono); font-size:11.5px;}
+  .hero .facts span{border:1px solid #ffffff2b; color:var(--on-dark-soft); padding:5px 10px; border-radius:2px;}
+  .hero .facts b{color:var(--amber-soft); font-weight:500}
+
+  /* ---------- sections ---------- */
+  section{padding:62px 0 8px; border-top:1px solid transparent;}
+  section:first-of-type{padding-top:52px}
+  .eyebrow{font-family:var(--mono); font-size:12px; letter-spacing:.18em; text-transform:uppercase; color:var(--teal-deep); display:flex; align-items:baseline; gap:12px; margin:0 0 14px;}
+  .eyebrow .num{color:var(--amber); font-weight:600}
+  h2{font-family:var(--disp); font-weight:600; font-size:clamp(26px,4vw,36px); line-height:1.08; letter-spacing:-.015em; margin:0 0 20px; color:var(--ink);}
+  h3{font-family:var(--disp); font-weight:600; font-size:20px; letter-spacing:-.01em; margin:38px 0 10px; color:var(--teal-deep);}
+  h4{font-family:var(--mono); font-weight:600; font-size:13px; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft); margin:26px 0 6px;}
+  p{margin:0 0 17px}
+  a{color:var(--teal); text-decoration:underline; text-decoration-color:var(--line); text-underline-offset:2px;}
+  a:hover{text-decoration-color:var(--teal)}
+  strong{font-weight:600}
+  code{font-family:var(--mono); font-size:.86em; background:#d7ded9; padding:1px 5px; border-radius:3px; color:#0d3c3a;}
+  .lead{font-size:19px; color:var(--ink-soft)}
+  ul,ol{margin:0 0 18px; padding-left:22px}
+  li{margin:0 0 8px}
+  sup a{font-family:var(--mono); font-size:10px; text-decoration:none; color:var(--amber); font-weight:600; padding:0 1px;}
+  sup a:hover{color:var(--teal)}
+
+  /* ---------- callouts ---------- */
+  .note{border-left:3px solid var(--teal); background:#dde6e2; padding:15px 18px; margin:22px 0; border-radius:0 4px 4px 0; font-size:15.5px; color:var(--ink-soft);}
+  .note .lbl{font-family:var(--mono); font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--teal-deep); font-weight:600; display:block; margin-bottom:4px;}
+  .tradeoff{border:1px solid var(--line); border-radius:6px; margin:24px 0; overflow:hidden;}
+  .tradeoff .th{background:var(--petrol-2); color:var(--on-dark); font-family:var(--mono); font-size:12px; letter-spacing:.1em; text-transform:uppercase; padding:9px 16px;}
+  .tradeoff .tb{display:grid; grid-template-columns:1fr 1fr;}
+  .tradeoff .tb>div{padding:14px 16px; font-size:14.5px}
+  .tradeoff .tb>div:first-child{border-right:1px solid var(--line)}
+  .tradeoff .tag{font-family:var(--mono); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; display:block; margin-bottom:6px;}
+  .tradeoff .pro .tag{color:var(--teal-deep)} .tradeoff .con .tag{color:var(--crimson)}
+  @media (max-width:560px){.tradeoff .tb{grid-template-columns:1fr}.tradeoff .tb>div:first-child{border-right:none;border-bottom:1px solid var(--line)}}
+
+  /* ---------- figures ---------- */
+  figure{margin:34px -34px; background:var(--petrol); border-radius:0; padding:30px 34px 22px;}
+  @media (max-width:900px){figure{margin:28px -20px; padding:22px 16px 16px}}
+  figure svg{display:block; width:100%; height:auto}
+  figcaption{font-family:var(--mono); font-size:12px; color:var(--on-dark-soft); margin-top:16px; line-height:1.55; text-align:left;}
+  figcaption b{color:var(--amber-soft); font-weight:500}
+  .fig-tag{font-family:var(--mono); font-size:11px; letter-spacing:.15em; text-transform:uppercase; color:var(--amber-soft); margin-bottom:14px;}
+
+  /* legend chips reused */
+  .legend{display:flex; flex-wrap:wrap; gap:6px 16px; font-family:var(--mono); font-size:11px; color:var(--on-dark-soft); margin-top:14px;}
+  .legend span{display:inline-flex; align-items:center; gap:6px}
+  .legend i{width:14px; height:10px; border-radius:2px; display:inline-block}
+
+  /* ---------- references ---------- */
+  .refs{margin:20px -34px 0; background:var(--petrol); color:var(--on-dark); padding:54px 34px 70px;}
+  @media (max-width:900px){.refs{margin:20px -20px 0; padding:40px 20px 54px}}
+  .refs h2{color:#fff}
+  .refs .eyebrow{color:var(--amber-soft)}
+  .refs ol{font-family:var(--mono); font-size:12.5px; line-height:1.6; color:var(--on-dark-soft); padding-left:26px;}
+  .refs li{margin-bottom:11px}
+  .refs a{color:var(--amber-soft); text-decoration-color:#ffffff33; word-break:break-word;}
+  .refs a:hover{text-decoration-color:var(--amber-soft)}
+  .colophon{max-width:var(--maxw); margin:0 auto;}
+  .disclaim{font-family:var(--mono); font-size:11px; color:var(--on-dark-soft); margin-top:26px; border-top:1px solid #ffffff1f; padding-top:16px; line-height:1.7;}
+  .end-col{max-width:var(--maxw); margin:0 auto;}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#F0B458"/></marker>
+</defs></svg>
+<div class="shell">
+
+  <!-- ================= SIDEBAR ================= -->
+  <aside>
+    <div class="brand">Cockroach<b>DB</b> · under&nbsp;the&nbsp;hood</div>
+    <ol class="toc">
+      <li><a href="#s1"><span class="n">01</span><span>Design goals</span></a></li>
+      <li><a href="#s2"><span class="n">02</span><span>The layer cake</span></a></li>
+      <li><a href="#s3"><span class="n">03</span><span>SQL layer</span></a></li>
+      <li><a href="#s4"><span class="n">04</span><span>Distribution</span></a></li>
+      <li><a href="#s5"><span class="n">05</span><span>Replication &amp; Raft</span></a></li>
+      <li><a href="#s6"><span class="n">06</span><span>Transactions</span></a></li>
+      <li><a href="#s7"><span class="n">07</span><span>Storage &amp; Pebble</span></a></li>
+      <li><a href="#s8"><span class="n">08</span><span>Across regions</span></a></li>
+      <li><a href="#s9"><span class="n">09</span><span>Backup &amp; restore</span></a></li>
+      <li><a href="#s10"><span class="n">10</span><span>Consistency recap</span></a></li>
+      <li><a href="#refs"><span class="n">—</span><span>Sources</span></a></li>
+    </ol>
+    <div class="side-meta">
+      Primary sources: Cockroach&nbsp;Labs<br>architecture docs (v26.2),<br>the SIGMOD&nbsp;2020 paper,<br>design.md &amp; the Pebble repo.<br><br>Every load-bearing claim is<br>linked to a source below.
+    </div>
+  </aside>
+
+  <!-- ================= MAIN ================= -->
+  <main>
+
+    <!-- HERO -->
+    <div class="hero">
+      <div class="grid-bg"></div>
+      <div class="inner">
+        <p class="kicker">A systems deep dive · distributed SQL</p>
+        <h1>CockroachDB, <em>from the inside</em></h1>
+        <p class="lede">How one logical database spreads itself across machines and continents — and still behaves as if every write happened in a single, serial, consistent order.</p>
+        <div class="facts">
+          <span><b>Model:</b> distributed SQL (NewSQL)</span>
+          <span><b>Consensus:</b> Raft</span>
+          <span><b>CAP:</b> CP</span>
+          <span><b>Default isolation:</b> SERIALIZABLE</span>
+          <span><b>Storage:</b> Pebble / LSM</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="col">
+
+    <!-- ============ 01 ============ -->
+    <section id="s1">
+      <p class="eyebrow"><span class="num">01</span> Design goals &amp; the one big idea</p>
+      <h2>A single logical database that refuses to lie to you</h2>
+      <p class="lead">CockroachDB (CRDB) was built around three words that also explain its name: <strong>scalability</strong>, <strong>strong consistency</strong>, and <strong>survivability</strong>.<sup><a href="#r17">17</a></sup> It squashes flat, survives having limbs cut off, and keeps going. The engineering bet is that you should be able to scale a relational, ACID database horizontally across many machines — and across regions — without giving up correctness.</p>
+
+      <p>The architecture is <strong>shared-nothing</strong>: every node both stores data and does computation, and a client can connect to <em>any</em> node and issue any query.<sup><a href="#r15">15</a></sup> There is no special coordinator node, no primary you must route writes to. That symmetry is the property everything else is built to preserve.</p>
+
+      <h3>The one idea to hold onto: the monolithic sorted map</h3>
+      <p>Under the SQL veneer, CockroachDB stores <em>everything</em> — your tables, your indexes, and most of its own system metadata — as one giant, ordered <strong>key–value map</strong>, sorted by key.<sup><a href="#r4">4</a></sup> Tables and indexes are just encodings on top of this keyspace. Because the map is globally ordered, related rows sit next to each other, which makes range scans, <code>ORDER BY</code>, and multi-row transactions cheap and local.</p>
+      <p>That map is far too big for one machine, so it is chopped into contiguous chunks called <strong>ranges</strong>. Each range is replicated (3 copies by default) and those copies are spread across nodes. Find the right range, find its replicas, and you can read or write any key from anywhere. That single sentence is the whole system in miniature — the rest of this article is the machinery that makes it true and keeps it honest.</p>
+
+      <div class="note"><span class="lbl">Vocabulary that recurs everywhere</span>
+        A <strong>range</strong> is a contiguous slice of the sorted keyspace. A <strong>replica</strong> is one physical copy of a range on a node. The <strong>leaseholder</strong> is the single replica that serves reads and coordinates writes for its range. A <strong>Raft group</strong> is the set of replicas for one range, agreeing via consensus.<sup><a href="#r1">1</a></sup></div>
+
+      <p>CockroachDB is deliberately a <strong>CP</strong> system under the CAP theorem: when it cannot stay both consistent and available, it chooses consistency.<sup><a href="#r2">2</a></sup> But it softens the classic tradeoff — because reads and writes are coordinated among replicas rather than pinned to one master, the loss of a node (or a whole zone) usually does not take data offline. Cockroach Labs calls this <strong>multi-active availability</strong>.<sup><a href="#r2">2</a></sup></p>
+    </section>
+
+    <!-- ============ 02 ============ -->
+    <section id="s2">
+      <p class="eyebrow"><span class="num">02</span> The layer cake</p>
+      <h2>Five layers, each a clean service to the one above</h2>
+      <p>Inside a single node, CockroachDB is a stack of layers. Each one talks only to its neighbours and hides its internals behind a narrow interface.<sup><a href="#r1">1</a></sup> Reading top to bottom is the best way to understand a query's life.</p>
+
+      <figure>
+        <p class="fig-tag">Figure 1 · the architectural stack</p>
+        <svg viewBox="0 0 720 430" role="img" aria-label="The five layers of CockroachDB from SQL down to Storage">
+          <!-- layers -->
+          <g font-family="'IBM Plex Mono',monospace">
+            <!-- SQL -->
+            <rect x="70" y="26" width="580" height="66" rx="6" fill="#123039" stroke="#0E7C7B" stroke-width="1.5"/>
+            <text x="92" y="52" fill="#F0B458" font-size="15" font-weight="600">SQL layer</text>
+            <text x="92" y="74" fill="#8FA6A6" font-size="12.5">parse · cost-based optimize · plan · execute → emits KV ops</text>
+            <text x="626" y="63" fill="#DCE8E6" font-size="12" text-anchor="end" opacity="0">·</text>
+            <!-- Transaction -->
+            <rect x="70" y="104" width="580" height="66" rx="6" fill="#123039" stroke="#0E7C7B" stroke-width="1.5"/>
+            <text x="92" y="130" fill="#F0B458" font-size="15" font-weight="600">Transaction layer</text>
+            <text x="92" y="152" fill="#8FA6A6" font-size="12.5">ACID · MVCC · write intents · isolation · parallel commits</text>
+            <!-- Distribution -->
+            <rect x="70" y="182" width="580" height="66" rx="6" fill="#123039" stroke="#0E7C7B" stroke-width="1.5"/>
+            <text x="92" y="208" fill="#F0B458" font-size="15" font-weight="600">Distribution layer</text>
+            <text x="92" y="230" fill="#8FA6A6" font-size="12.5">monolithic sorted map · ranges · DistSender routes to replicas</text>
+            <!-- Replication -->
+            <rect x="70" y="260" width="580" height="66" rx="6" fill="#123039" stroke="#0E7C7B" stroke-width="1.5"/>
+            <text x="92" y="286" fill="#F0B458" font-size="15" font-weight="600">Replication layer</text>
+            <text x="92" y="308" fill="#8FA6A6" font-size="12.5">Raft consensus · quorum · leaseholder &amp; leader leases</text>
+            <!-- Storage -->
+            <rect x="70" y="338" width="580" height="66" rx="6" fill="#123039" stroke="#DE861C" stroke-width="1.5"/>
+            <text x="92" y="364" fill="#F0B458" font-size="15" font-weight="600">Storage layer</text>
+            <text x="92" y="386" fill="#8FA6A6" font-size="12.5">Pebble · log-structured merge tree · SSTs on disk</text>
+          </g>
+          <!-- flow arrows -->
+          <g stroke="#DE861C" stroke-width="2" fill="none" marker-end="url(#ar)">
+            <line x1="40" y1="59" x2="40" y2="375"/>
+          </g>
+          <text x="30" y="215" fill="#F0B458" font-size="11" font-family="'IBM Plex Mono',monospace" transform="rotate(-90 30 215)" text-anchor="middle">SQL → key/value → bytes on disk</text>
+          <!-- return -->
+          <g stroke="#0E7C7B" stroke-width="1.6" fill="none" stroke-dasharray="4 4" marker-end="url(#ar)" opacity=".8">
+            <line x1="678" y1="375" x2="678" y2="59"/>
+          </g>
+          <text x="700" y="215" fill="#8FA6A6" font-size="11" font-family="'IBM Plex Mono',monospace" transform="rotate(90 700 215)" text-anchor="middle">results flow back up</text>
+        </svg>
+        <figcaption>Each layer consumes the one below as an opaque service. A SQL statement is progressively lowered — <b>SQL → key/value operations → Raft commands → bytes in an SST file</b> — and results climb back up the same ladder.<sup><a href="#r1">1</a></sup></figcaption>
+      </figure>
+
+      <p>The node that first receives a client connection is the <strong>gateway node</strong> for that query. It plans the query and becomes the transaction coordinator, but it rarely owns all the data — so it fans requests out to whichever nodes hold the relevant ranges.<sup><a href="#r6">6</a></sup> Let's follow that path.</p>
+
+      <figure>
+        <p class="fig-tag">Figure 2 · the life of a query</p>
+        <svg viewBox="0 0 720 300" role="img" aria-label="End to end path of a query through the cluster">
+          <g font-family="'IBM Plex Mono',monospace">
+            <!-- client -->
+            <rect x="20" y="120" width="96" height="52" rx="6" fill="#0B1D25" stroke="#8FA6A6" stroke-width="1.3"/>
+            <text x="68" y="143" fill="#DCE8E6" font-size="12" text-anchor="middle">client</text>
+            <text x="68" y="159" fill="#8FA6A6" font-size="10" text-anchor="middle">pgwire</text>
+            <!-- gateway -->
+            <rect x="160" y="96" width="150" height="100" rx="6" fill="#123039" stroke="#0E7C7B" stroke-width="1.5"/>
+            <text x="235" y="120" fill="#F0B458" font-size="12.5" text-anchor="middle" font-weight="600">gateway node</text>
+            <text x="235" y="140" fill="#8FA6A6" font-size="10" text-anchor="middle">optimizer + plan</text>
+            <text x="235" y="156" fill="#8FA6A6" font-size="10" text-anchor="middle">TxnCoordSender</text>
+            <text x="235" y="172" fill="#8FA6A6" font-size="10" text-anchor="middle">DistSender (routing)</text>
+            <!-- leaseholders -->
+            <g>
+              <rect x="378" y="40" width="150" height="58" rx="6" fill="#123039" stroke="#DE861C" stroke-width="1.6"/>
+              <text x="453" y="63" fill="#F0B458" font-size="11.5" text-anchor="middle" font-weight="600">leaseholder · R1</text>
+              <text x="453" y="80" fill="#8FA6A6" font-size="10" text-anchor="middle">serves reads / coord writes</text>
+              <rect x="378" y="120" width="150" height="58" rx="6" fill="#123039" stroke="#DE861C" stroke-width="1.6"/>
+              <text x="453" y="143" fill="#F0B458" font-size="11.5" text-anchor="middle" font-weight="600">leaseholder · R2</text>
+              <text x="453" y="160" fill="#8FA6A6" font-size="10" text-anchor="middle">on another node</text>
+              <rect x="378" y="200" width="150" height="58" rx="6" fill="#123039" stroke="#DE861C" stroke-width="1.6"/>
+              <text x="453" y="223" fill="#F0B458" font-size="11.5" text-anchor="middle" font-weight="600">leaseholder · R3</text>
+              <text x="453" y="240" fill="#8FA6A6" font-size="10" text-anchor="middle">yet another node</text>
+            </g>
+            <!-- raft + storage -->
+            <rect x="580" y="96" width="120" height="100" rx="6" fill="#0B1D25" stroke="#0E7C7B" stroke-width="1.3"/>
+            <text x="640" y="128" fill="#DCE8E6" font-size="11" text-anchor="middle">Raft group</text>
+            <text x="640" y="146" fill="#8FA6A6" font-size="9.5" text-anchor="middle">quorum write</text>
+            <text x="640" y="166" fill="#8FA6A6" font-size="9.5" text-anchor="middle">→ Pebble</text>
+          </g>
+          <g stroke="#DE861C" stroke-width="2" fill="none" marker-end="url(#ar)">
+            <line x1="116" y1="146" x2="156" y2="146"/>
+            <line x1="310" y1="130" x2="374" y2="70"/>
+            <line x1="310" y1="146" x2="374" y2="149"/>
+            <line x1="310" y1="162" x2="374" y2="228"/>
+            <line x1="528" y1="149" x2="576" y2="149"/>
+          </g>
+        </svg>
+        <figcaption>A statement touching three ranges is split by <b>DistSender</b> and sent in parallel to each range's leaseholder. Reads are served straight from the leaseholder; writes go through the range's Raft group before returning.<sup><a href="#r4">4</a></sup></figcaption>
+      </figure>
+    </section>
+
+    <!-- ============ 03 ============ -->
+    <section id="s3">
+      <p class="eyebrow"><span class="num">03</span> SQL layer</p>
+      <h2>From <code>SELECT</code> to key–value</h2>
+      <p>The SQL layer is the part that looks like Postgres. It speaks the PostgreSQL wire protocol, parses statements into an abstract syntax tree, runs a <strong>cost-based optimizer</strong> to produce a logical plan, hands that to a physical planner, and finally executes it — emitting low-level read and write requests against the key–value store.<sup><a href="#r6">6</a></sup></p>
+      <p>The crucial idea is the mapping. A row is not stored as "a row"; its primary key becomes part of a KV key, and its columns become the value. Secondary indexes are simply additional key–value entries ordered by the indexed columns. So the optimizer's job of choosing indexes and scan bounds is really about choosing <em>which contiguous stretch of the sorted map to walk.</em></p>
+      <p>For heavy analytical queries, CockroachDB can push execution <strong>down to the data</strong>. Instead of dragging every row back to the gateway, its distributed SQL engine (DistSQL) spins up processors on the nodes that hold the data, computes partial results there, and streams them together — moving computation to the bytes rather than bytes to the computation.<sup><a href="#r6">6</a></sup></p>
+      <p>Everything below this line stops caring about SQL. From here down it is all keys, values, timestamps, and consensus.</p>
+    </section>
+
+    <!-- ============ 04 ============ -->
+    <section id="s4">
+      <p class="eyebrow"><span class="num">04</span> Distribution layer</p>
+      <h2>Finding a needle in a planet-sized keyspace</h2>
+      <p>The distribution layer's job is to make the whole cluster look like one sorted map, and to answer a deceptively hard question fast: <em>which node holds the range for this key?</em></p>
+
+      <h3>Ranges: split, merge, rebalance</h3>
+      <p>CockroachDB keeps each range around <strong>512&nbsp;MiB</strong> by default (configurable via <code>range_max_bytes</code>). When a range grows past that limit it <strong>splits</strong> into two adjacent ranges; when neighbouring ranges shrink they can <strong>merge</strong>.<sup><a href="#r4">4</a></sup> Ranges are also split by <em>load</em>, not just size — a hot key span can be carved out so its traffic spreads across more nodes.<sup><a href="#r2">2</a></sup> Keeping ranges relatively small is what makes repair and rebalancing quick: moving a 512&nbsp;MiB chunk is cheap compared with re-sharding a monolith.</p>
+
+      <h3>The two-level index, and gossip</h3>
+      <p>Where do the range locations themselves live? In more ranges. CockroachDB keeps a <strong>two-level index</strong> of range descriptors: a first level (<code>meta1</code>) points to second-level ranges (<code>meta2</code>), which point to the actual data ranges.<sup><a href="#r4">4</a></sup> To bootstrap the lookup, the location of <code>meta1</code> is spread to every node through a <strong>gossip protocol</strong> — a peer-to-peer chatter that also shares node liveness, store capacity, and cluster topology.<sup><a href="#r4">4</a></sup></p>
+
+      <figure>
+        <p class="fig-tag">Figure 3 · addressing a key</p>
+        <svg viewBox="0 0 720 250" role="img" aria-label="Two level meta index resolving a key to a range">
+          <g font-family="'IBM Plex Mono',monospace">
+            <rect x="24" y="96" width="120" height="58" rx="6" fill="#0B1D25" stroke="#8FA6A6" stroke-width="1.3"/>
+            <text x="84" y="120" fill="#DCE8E6" font-size="11.5" text-anchor="middle">key request</text>
+            <text x="84" y="138" fill="#8FA6A6" font-size="10" text-anchor="middle">"users/8821"</text>
+
+            <rect x="190" y="96" width="128" height="58" rx="6" fill="#123039" stroke="#0E7C7B" stroke-width="1.5"/>
+            <text x="254" y="120" fill="#F0B458" font-size="12" text-anchor="middle" font-weight="600">meta1</text>
+            <text x="254" y="138" fill="#8FA6A6" font-size="10" text-anchor="middle">gossiped to all nodes</text>
+
+            <rect x="364" y="96" width="128" height="58" rx="6" fill="#123039" stroke="#0E7C7B" stroke-width="1.5"/>
+            <text x="428" y="120" fill="#F0B458" font-size="12" text-anchor="middle" font-weight="600">meta2</text>
+            <text x="428" y="138" fill="#8FA6A6" font-size="10" text-anchor="middle">range descriptors</text>
+
+            <rect x="538" y="96" width="150" height="58" rx="6" fill="#123039" stroke="#DE861C" stroke-width="1.6"/>
+            <text x="613" y="120" fill="#F0B458" font-size="12" text-anchor="middle" font-weight="600">data range</text>
+            <text x="613" y="138" fill="#8FA6A6" font-size="10" text-anchor="middle">node + replicas</text>
+
+            <text x="360" y="210" fill="#8FA6A6" font-size="11" text-anchor="middle">every resolved location is cached on the gateway — most lookups never leave the node</text>
+          </g>
+          <g stroke="#DE861C" stroke-width="2" fill="none" marker-end="url(#ar)">
+            <line x1="144" y1="125" x2="186" y2="125"/>
+            <line x1="318" y1="125" x2="360" y2="125"/>
+            <line x1="492" y1="125" x2="534" y2="125"/>
+          </g>
+          <g stroke="#0E7C7B" stroke-width="1.4" fill="none" stroke-dasharray="4 4" marker-end="url(#ar)" opacity=".7">
+            <path d="M360 170 C 300 195, 150 195, 100 160"/>
+          </g>
+        </svg>
+        <figcaption>Resolution is recursive: <b>meta1 → meta2 → range</b>. Because descriptors are cached at the gateway, a warm lookup usually costs zero extra network hops.<sup><a href="#r4">4</a></sup></figcaption>
+      </figure>
+
+      <p>Once the gateway knows where a key lives, <strong>DistSender</strong> — the workhorse of this layer — chops the request into per-range <code>BatchRequests</code> and ships them to the right replicas, ultimately to each range's leaseholder or Raft leader.<sup><a href="#r4">4</a></sup> DistSender is also where a stale cache heals: if a range has moved, the old holder replies with a redirect and the cache is refreshed.</p>
+
+      <div class="note"><span class="lbl">Why range-sharding, not hashing</span>
+        Many NoSQL systems hash keys to scatter load evenly. CockroachDB shards by <em>ordered ranges</em> instead. Hashing kills locality; range-sharding preserves it, so prefix scans, <code>ORDER BY</code>, joins, and multi-row transactions stay cheap. The cost is that hot spots can form on sequential keys — which is exactly why load-based splitting exists.<sup><a href="#r4">4</a></sup></div>
+    </section>
+
+    <!-- ============ 05 ============ -->
+    <section id="s5">
+      <p class="eyebrow"><span class="num">05</span> Replication layer · Raft</p>
+      <h2>How copies agree without a boss</h2>
+      <p>Replication is where "survive a node dying" is actually cashed out. Each range's replicas form a <strong>Raft group</strong>, and every change to the range must be agreed by a <strong>quorum</strong> — a majority of replicas — before it counts as committed.<sup><a href="#r2">2</a></sup></p>
+      <p>That majority requirement is why the default replication factor is <strong>3</strong>: three is the smallest group where two can form a majority while one is down. In general a range survives <code>(replication_factor − 1) / 2</code> failures — one failure at 3×, two failures at 5×.<sup><a href="#r2">2</a></sup></p>
+
+      <h3>Raft in one breath</h3>
+      <p>Each Raft group elects a long-lived <strong>leader</strong>. The leader receives proposed writes, appends them to the <strong>Raft log</strong>, and replicates that log to followers; once a quorum has the entry, it is committed and applied.<sup><a href="#r2">2</a></sup> The Raft log is the ordered source of truth — a follower that fell behind (or a fresh replica) can simply <em>replay</em> the log to catch up, no full copy required.<sup><a href="#r2">2</a></sup> If followers stop hearing heartbeats, one becomes a candidate after a randomized timeout and a new election runs.</p>
+
+      <figure>
+        <p class="fig-tag">Figure 4 · a Raft group committing a write</p>
+        <svg viewBox="0 0 720 288" role="img" aria-label="A Raft group with a leaseholder-leader and two followers reaching quorum">
+          <g font-family="'IBM Plex Mono',monospace">
+            <!-- leader/leaseholder -->
+            <rect x="286" y="26" width="150" height="74" rx="8" fill="#123039" stroke="#DE861C" stroke-width="2"/>
+            <text x="361" y="52" fill="#F0B458" font-size="12.5" text-anchor="middle" font-weight="600">Raft leader</text>
+            <text x="361" y="70" fill="#F0B458" font-size="11" text-anchor="middle">= leaseholder</text>
+            <text x="361" y="88" fill="#8FA6A6" font-size="10" text-anchor="middle">node A</text>
+            <!-- crown mark -->
+            <text x="361" y="18" fill="#DE861C" font-size="15" text-anchor="middle">▲</text>
+
+            <!-- followers -->
+            <rect x="86" y="176" width="150" height="74" rx="8" fill="#123039" stroke="#0E7C7B" stroke-width="1.6"/>
+            <text x="161" y="202" fill="#DCE8E6" font-size="12" text-anchor="middle">follower</text>
+            <text x="161" y="220" fill="#8FA6A6" font-size="10" text-anchor="middle">node B · replica</text>
+            <text x="161" y="238" fill="#8FA6A6" font-size="10" text-anchor="middle">votes ✓</text>
+
+            <rect x="486" y="176" width="150" height="74" rx="8" fill="#123039" stroke="#0E7C7B" stroke-width="1.6"/>
+            <text x="561" y="202" fill="#DCE8E6" font-size="12" text-anchor="middle">follower</text>
+            <text x="561" y="220" fill="#8FA6A6" font-size="10" text-anchor="middle">node C · replica</text>
+            <text x="561" y="238" fill="#8FA6A6" font-size="10" text-anchor="middle">votes ✓</text>
+
+            <text x="361" y="150" fill="#8FA6A6" font-size="11" text-anchor="middle">leader + 1 follower = quorum (2 of 3) → committed</text>
+          </g>
+          <!-- append entries -->
+          <g stroke="#DE861C" stroke-width="2" fill="none" marker-end="url(#ar)">
+            <line x1="320" y1="100" x2="185" y2="172"/>
+            <line x1="402" y1="100" x2="537" y2="172"/>
+          </g>
+          <!-- acks -->
+          <g stroke="#0E7C7B" stroke-width="1.5" fill="none" stroke-dasharray="4 4" marker-end="url(#ar)" opacity=".85">
+            <line x1="200" y1="176" x2="330" y2="104"/>
+            <line x1="522" y1="176" x2="392" y2="104"/>
+          </g>
+        </svg>
+        <figcaption>The leader appends the entry and asks followers to replicate it. As soon as a <b>majority</b> acknowledges — here the leader plus one follower — the write commits, even if the third replica is slow or dead.<sup><a href="#r2">2</a></sup></figcaption>
+      </figure>
+
+      <h3>The leaseholder, and why reads are fast</h3>
+      <p>Consensus is expensive, so CockroachDB avoids paying for it on reads. Within each Raft group one replica holds the <strong>range lease</strong> and becomes the <strong>leaseholder</strong>: the single replica allowed to serve reads and to propose writes.<sup><a href="#r2">2</a></sup> Crucially, a strongly-consistent read from the leaseholder <em>bypasses Raft entirely</em> — the leaseholder already knows the latest committed value, so re-running consensus just to read it would be wasteful.<sup><a href="#r2">2</a></sup> That is how CRDB delivers linearizable reads at roughly local latency.</p>
+
+      <h3>Leader leases &amp; store liveness (the modern default)</h3>
+      <p>Historically the leaseholder and the Raft leader could drift apart, and lease liveness depended on a single "node liveness" range — a subtle single point of failure. A partitioned-but-still-heartbeating leaseholder could stall a range indefinitely.<sup><a href="#r2">2</a></sup> The current default, <strong>Leader leases</strong>, fixes this by fusing the two roles: a replica can only become Raft leader if it is "fortified" by <strong>store liveness</strong> — support from a quorum of stores — and the leaseholder is always that fortified leader.<sup><a href="#r2">2</a></sup></p>
+      <p>The payoff, per Cockroach Labs' own testing: partitions between a leaseholder and its followers heal in under 20 seconds, and outages from liveness failures resolve in under a second — with performance within 1% of the old epoch-based scheme.<sup><a href="#r2">2</a></sup></p>
+
+      <h3>Repair, rebalance, and snapshots</h3>
+      <p>When a node dies, its ranges are under-replicated, so the cluster copies the missing replicas onto healthy nodes; when a node joins, ranges rebalance onto it.<sup><a href="#r2">2</a></sup> New replicas are seeded with a <strong>snapshot</strong> of the range (possible because storage keeps timestamped versions), then caught up by replaying the Raft log. In v23.1+ a nearby follower can send that snapshot on the leader's behalf — a <strong>delegated snapshot</strong> — to save WAN bandwidth in multi-region clusters.<sup><a href="#r2">2</a></sup> Rebalancing weighs replica count and CPU load, but never at the expense of survivability or placement constraints.<sup><a href="#r2">2</a></sup></p>
+
+      <h4>Non-voting replicas</h4>
+      <p>A special replica type follows the Raft log but does <em>not</em> vote in consensus. Because it does not participate in quorum, it adds almost no write latency — yet it can serve reads. This is the trick that unlocks low-latency reads in far-away regions without slowing every write down to that region's round-trip.<sup><a href="#r2">2</a></sup> Hold that thought; it returns in §08.</p>
+    </section>
+
+    <!-- ============ 06 ============ -->
+    <section id="s6">
+      <p class="eyebrow"><span class="num">06</span> Transaction layer</p>
+      <h2>Making a distributed database behave like it happened in order</h2>
+      <p>This is the intellectual heart of CockroachDB. <em>Everything</em> is a transaction — even a single statement runs in autocommit as a one-statement transaction — and by default every transaction runs at <strong>SERIALIZABLE</strong>, the strongest ANSI isolation level, which permits no concurrency anomalies.<sup><a href="#r3">3</a></sup> Transactions can span any number of ranges, tables, and nodes and still commit atomically.</p>
+
+      <h3>MVCC and hybrid-logical clocks</h3>
+      <p>CockroachDB is a <strong>multi-version</strong> store: writing a key does not overwrite the old value, it stores a new version stamped with a timestamp. Reads pick a timestamp and see the latest version at or below it. This is what makes lock-free reads, historical (<code>AS OF SYSTEM TIME</code>) queries, and snapshots possible.<sup><a href="#r3">3</a></sup></p>
+      <p>But whose clock stamps the versions? In a distributed system there is no single true clock. CockroachDB uses <strong>hybrid-logical clocks (HLC)</strong>: each timestamp has a physical part (close to wall-clock time) and a logical counter to break ties.<sup><a href="#r3">3</a></sup> Nodes exchange HLC timestamps on every message and advance their own clocks to at least what they've seen, so causally-related events get ordered correctly even when wall clocks disagree slightly.</p>
+      <p>Because correctness leans on clocks not drifting too far, CockroachDB enforces a <strong>maximum clock offset</strong>. If a node detects its clock is out of sync with at least half the cluster by 80% of that configured offset, it <strong>crashes itself immediately</strong> rather than risk a consistency violation.<sup><a href="#r3">3</a></sup> Running NTP (or better) on every node is not optional.</p>
+
+      <div class="note"><span class="lbl">The uncertainty interval</span>
+        Because a remote write's timestamp might be slightly ahead of the reader's clock, a read carries an <strong>uncertainty window</strong>. If it encounters a value inside that window, it can't tell whether the value is "in the past" or "in the future," so it pushes its own timestamp above the uncertain value and re-reads. This is the price of using clocks instead of a global consensus round for ordering — and it's bounded by the max offset.<sup><a href="#r3">3</a></sup></div>
+
+      <h3>Write intents &amp; the transaction record</h3>
+      <p>A transaction never writes final values directly. Instead it lays down <strong>write intents</strong> — provisional MVCC values, each carrying a pointer to a central <strong>transaction record</strong>.<sup><a href="#r3">3</a></sup> Think of an intent as a combined <em>provisional value + exclusive lock</em>, replicated via Raft. Anyone who stumbles on an intent looks up its transaction record to decide what to do:</p>
+      <ul>
+        <li><code>COMMITTED</code> → treat the intent as a real value (resolve it).</li>
+        <li><code>ABORTED</code> → ignore and delete it.</li>
+        <li><code>PENDING</code> → there's a live conflict; wait or push.</li>
+        <li><code>STAGING</code> → a parallel commit is in flight; verify whether its writes all landed.<sup><a href="#r3">3</a></sup></li>
+      </ul>
+
+      <h3>Concurrency control: latches and the lock table</h3>
+      <p>A <strong>concurrency manager</strong> sequences conflicting requests using two tools. <strong>Latches</strong> are short-lived mutexes over a set of keys, held only for a single low-level request, that serialize concurrent access.<sup><a href="#r3">3</a></sup> The <strong>lock table</strong> is a per-node, in-memory structure tracking longer-lived locks held by in-progress transactions; conflicting requests queue behind them.<sup><a href="#r3">3</a></sup> A <strong>timestamp cache</strong> records the highest timestamp at which each key was read, so a later write that would invalidate an earlier read is forced to a higher timestamp — the mechanism that enforces serial order between a reader and a subsequent writer.<sup><a href="#r3">3</a></sup></p>
+
+      <h3>Conflicts &amp; read refreshing</h3>
+      <p>When transactions collide — write-write, write-read, or write-after-read — CockroachDB resolves it by pushing timestamps, waiting in a queue (<code>TxnWaitQueue</code>), or, for genuine deadlocks, aborting one transaction at random.<sup><a href="#r3">3</a></sup> If a <code>SERIALIZABLE</code> transaction's timestamp gets pushed forward, it must prove its earlier reads are still valid at the new timestamp via <strong>read refreshing</strong>; if a value it read has since changed, the refresh fails and the transaction retries.<sup><a href="#r3">3</a></sup> This is why well-written apps against CockroachDB include <strong>transaction retry loops</strong>.</p>
+
+      <div class="tradeoff">
+        <div class="th">Choosing an isolation level</div>
+        <div class="tb">
+          <div class="pro"><span class="tag">SERIALIZABLE (default)</span>No anomalies — not even write skew. The cost is possible transaction restarts and client-side retry handling under contention.<sup><a href="#r3">3</a></sup></div>
+          <div class="con"><span class="tag">READ COMMITTED</span>Fewer aborts, no client retries, per-statement snapshots that advance as the txn runs — at the price of permitting some anomalies (non-repeatable / phantom reads).<sup><a href="#r3">3</a></sup></div>
+        </div>
+      </div>
+
+      <h3>Two optimizations that make it fast: pipelining + parallel commits</h3>
+      <p>Naively, a multi-write transaction pays a consensus round <em>per write</em> plus another to commit. CockroachDB collapses both. <strong>Transaction pipelining</strong> replicates each statement's write intents in parallel and defers the waiting to commit time, so consensus latency approaches <code>O(1)</code> in the number of statements rather than <code>O(n)</code>.<sup><a href="#r3">3</a></sup></p>
+      <p><strong>Parallel Commits</strong> then removes one of the two remaining consensus rounds. The coordinator writes the transaction record in a new <code>STAGING</code> state alongside the list of in-flight writes, and can acknowledge the client as soon as it knows those writes achieved consensus — <em>without</em> waiting to flip the record to <code>COMMITTED</code>.<sup><a href="#r11">11</a></sup> A transaction is considered <strong>implicitly committed</strong> the instant its record is <code>STAGING</code> and all its listed writes have replicated; the flip to <code>COMMITTED</code> and the cleanup of intents happen asynchronously.<sup><a href="#r3">3</a></sup></p>
+
+      <figure>
+        <p class="fig-tag">Figure 5 · the transaction record's life</p>
+        <svg viewBox="0 0 720 210" role="img" aria-label="Transaction record state machine pending staging committed">
+          <g font-family="'IBM Plex Mono',monospace">
+            <rect x="26" y="74" width="140" height="62" rx="8" fill="#123039" stroke="#0E7C7B" stroke-width="1.6"/>
+            <text x="96" y="100" fill="#DCE8E6" font-size="13" text-anchor="middle" font-weight="600">PENDING</text>
+            <text x="96" y="120" fill="#8FA6A6" font-size="10" text-anchor="middle">intents landing</text>
+
+            <rect x="246" y="74" width="140" height="62" rx="8" fill="#123039" stroke="#DE861C" stroke-width="1.8"/>
+            <text x="316" y="100" fill="#F0B458" font-size="13" text-anchor="middle" font-weight="600">STAGING</text>
+            <text x="316" y="120" fill="#8FA6A6" font-size="10" text-anchor="middle">+ in-flight writes</text>
+
+            <rect x="466" y="74" width="140" height="62" rx="8" fill="#123039" stroke="#0E7C7B" stroke-width="1.6"/>
+            <text x="536" y="100" fill="#DCE8E6" font-size="13" text-anchor="middle" font-weight="600">COMMITTED</text>
+            <text x="536" y="120" fill="#8FA6A6" font-size="10" text-anchor="middle">intents resolved</text>
+
+            <rect x="466" y="8" width="140" height="46" rx="8" fill="#0B1D25" stroke="#C6413A" stroke-width="1.4"/>
+            <text x="536" y="36" fill="#C6413A" font-size="12" text-anchor="middle" font-weight="600">ABORTED</text>
+
+            <text x="316" y="176" fill="#F0B458" font-size="11" text-anchor="middle">client ack fires here — "implicitly committed" once all listed writes have quorum</text>
+          </g>
+          <g stroke="#DE861C" stroke-width="2" fill="none" marker-end="url(#ar)">
+            <line x1="166" y1="105" x2="242" y2="105"/>
+            <line x1="386" y1="105" x2="462" y2="105"/>
+          </g>
+          <g stroke="#C6413A" stroke-width="1.5" fill="none" stroke-dasharray="4 4" marker-end="url(#ar)" opacity=".8">
+            <path d="M316 74 C 360 40, 420 34, 462 34"/>
+          </g>
+          <line x1="316" y1="140" x2="316" y2="164" stroke="#DE861C" stroke-width="1.4" stroke-dasharray="3 3"/>
+        </svg>
+        <figcaption>With Parallel Commits, the client hears "committed" while the record is still <b>STAGING</b> — two rounds of consensus become one. The transition to <b>COMMITTED</b> and intent cleanup are just bookkeeping done after the fact.<sup><a href="#r11">11</a></sup></figcaption>
+      </figure>
+
+      <h3>Closed timestamps → follower reads</h3>
+      <p>Every range continuously advances a <strong>closed timestamp</strong>: a promise from the leaseholder to its followers that no new write will ever be introduced at or below that time.<sup><a href="#r3">3</a></sup> These closed timestamps ride along with Raft commands, so once a follower has applied the log up to that point, it holds everything needed to answer reads at or below the closed timestamp — safely, without contacting the leaseholder. That's a <strong>follower read</strong>, and it is the foundation of low-latency reads in the region nearest the user.<sup><a href="#r3">3</a></sup></p>
+    </section>
+
+    <!-- ============ 07 ============ -->
+    <section id="s7">
+      <p class="eyebrow"><span class="num">07</span> Storage layer · Pebble</p>
+      <h2>Where key–value pairs finally meet the disk</h2>
+      <p>At the bottom, each node has one or more <strong>stores</strong> (typically one per disk). Since v20.2 the storage engine is <strong>Pebble</strong>, a RocksDB-inspired key–value engine written in Go specifically for CockroachDB's needs.<sup><a href="#r16">16</a></sup> The layers above treat it as a black box that persists sorted key–value pairs and can iterate them by timestamp.<sup><a href="#r5">5</a></sup></p>
+
+      <h3>The log-structured merge tree</h3>
+      <p>Pebble organizes data as an <strong>LSM tree</strong>. Writes first hit an in-memory <strong>memtable</strong> (backed by a write-ahead log for durability); when the memtable fills, it is flushed to an immutable <strong>SST file</strong> in level <code>L0</code>. Background <strong>compaction</strong> merges SSTs downward through levels <code>L0 → L6</code>, discarding superseded versions and keeping each level sorted.<sup><a href="#r5">5</a></sup> SSTs are never modified in place — they're immutable, which is what makes the whole scheme safe and concurrent.</p>
+
+      <figure>
+        <p class="fig-tag">Figure 6 · the LSM write path</p>
+        <svg viewBox="0 0 720 260" role="img" aria-label="LSM tree with memtable WAL and levels L0 to L6">
+          <g font-family="'IBM Plex Mono',monospace">
+            <!-- write -->
+            <rect x="24" y="30" width="120" height="46" rx="6" fill="#0B1D25" stroke="#DE861C" stroke-width="1.5"/>
+            <text x="84" y="52" fill="#F0B458" font-size="12" text-anchor="middle">write</text>
+            <text x="84" y="68" fill="#8FA6A6" font-size="9.5" text-anchor="middle">key/value @ ts</text>
+            <!-- WAL -->
+            <rect x="24" y="120" width="120" height="44" rx="6" fill="#0B1D25" stroke="#0E7C7B" stroke-width="1.3"/>
+            <text x="84" y="147" fill="#DCE8E6" font-size="11" text-anchor="middle">WAL (durable)</text>
+            <!-- memtable -->
+            <rect x="190" y="30" width="150" height="46" rx="6" fill="#123039" stroke="#0E7C7B" stroke-width="1.5"/>
+            <text x="265" y="52" fill="#DCE8E6" font-size="12" text-anchor="middle">memtable</text>
+            <text x="265" y="68" fill="#8FA6A6" font-size="9.5" text-anchor="middle">in memory · sorted</text>
+            <!-- levels -->
+            <g>
+              <rect x="410" y="24" width="284" height="26" rx="4" fill="#DE861C" opacity=".92"/>
+              <text x="418" y="42" fill="#1a1205" font-size="11" font-weight="600">L0</text><text x="560" y="42" fill="#1a1205" font-size="10" text-anchor="middle">newest SSTs · may overlap</text>
+              <rect x="410" y="58" width="284" height="24" rx="4" fill="#0E7C7B" opacity=".85"/>
+              <text x="418" y="75" fill="#04201f" font-size="11" font-weight="600">L1</text>
+              <rect x="410" y="90" width="284" height="24" rx="4" fill="#0E7C7B" opacity=".7"/>
+              <text x="418" y="107" fill="#04201f" font-size="11" font-weight="600">L2</text>
+              <rect x="410" y="122" width="284" height="24" rx="4" fill="#0E7C7B" opacity=".55"/>
+              <text x="418" y="139" fill="#04201f" font-size="11" font-weight="600">L3 …</text>
+              <rect x="410" y="154" width="284" height="30" rx="4" fill="#123039" stroke="#0E7C7B" stroke-width="1.2"/>
+              <text x="418" y="173" fill="#DCE8E6" font-size="11" font-weight="600">L6</text><text x="560" y="173" fill="#8FA6A6" font-size="10" text-anchor="middle">largest · oldest · fully sorted</text>
+            </g>
+            <text x="410" y="212" fill="#8FA6A6" font-size="11">compaction merges downward, dropping superseded MVCC versions &amp; tombstones</text>
+          </g>
+          <g stroke="#DE861C" stroke-width="2" fill="none" marker-end="url(#ar)">
+            <line x1="144" y1="52" x2="186" y2="52"/>
+            <line x1="340" y1="45" x2="406" y2="37"/>
+          </g>
+          <line x1="84" y1="76" x2="84" y2="118" stroke="#0E7C7B" stroke-width="1.3" stroke-dasharray="3 3" marker-end="url(#ar)"/>
+          <g stroke="#0E7C7B" stroke-width="1.4" fill="none" marker-end="url(#ar)" opacity=".7">
+            <line x1="552" y1="50" x2="552" y2="56"/><line x1="552" y1="82" x2="552" y2="88"/><line x1="552" y1="114" x2="552" y2="120"/><line x1="552" y1="146" x2="552" y2="152"/>
+          </g>
+        </svg>
+        <figcaption>Writes are sequential and cheap: append to the WAL, insert into the sorted memtable, flush to an <b>L0</b> SST, then let compaction sort it downward. Reads may check several levels, which is why compaction health matters for read latency.<sup><a href="#r5">5</a></sup></figcaption>
+      </figure>
+
+      <h3>MVCC on disk, and garbage collection</h3>
+      <p>Because every write is a new timestamped version, old versions accumulate. A background <strong>garbage collection</strong> process eventually removes versions older than a configurable <strong>GC TTL</strong> window — but only versions past that window, which is precisely what makes historical reads and point-in-time backups possible <em>within</em> the window.<sup><a href="#r5">5</a></sup> Shrink the GC TTL and you save space but lose how far back you can time-travel; that tension shows up again in backups (§09). A shared <strong>block cache</strong> across a node's stores keeps hot blocks in memory to cut read amplification.<sup><a href="#r5">5</a></sup></p>
+
+      <div class="note"><span class="lbl">Why write intents live here too</span>
+        The in-memory lock table can't be the only home for locks — a leaseholder could crash. So replicated locks and write intents are also persisted in a dedicated "lock table keyspace" inside the LSM, and scanned during evaluation. It's the storage layer quietly backstopping the transaction layer's correctness.<sup><a href="#r3">3</a></sup></div>
+    </section>
+
+    <!-- ============ 08 ============ -->
+    <section id="s8">
+      <p class="eyebrow"><span class="num">08</span> Across regions</p>
+      <h2>Syncing data — and latency — around the planet</h2>
+      <p>Everything so far already works across a WAN: ranges replicate via Raft wherever their replicas live. But naive geo-replication is slow — if a write in Singapore needs a quorum that includes Frankfurt, every write pays a trans-continental round trip. CockroachDB's multi-region features are about <em>controlling where replicas and leaseholders sit</em> so that latency matches your access patterns.<sup><a href="#r7">7</a></sup></p>
+
+      <h3>Three knobs</h3>
+      <p>You tell CockroachDB about geography with node <strong>localities</strong> at startup, then configure two things per database/table:</p>
+      <ul>
+        <li><strong>Survival goal</strong> — how many simultaneous failures a database must tolerate.<sup><a href="#r7">7</a></sup></li>
+        <li><strong>Table locality</strong> — how CockroachDB optimizes access to each table's data.<sup><a href="#r9">9</a></sup></li>
+      </ul>
+
+      <div class="tradeoff">
+        <div class="th">Survival goal · ZONE vs REGION</div>
+        <div class="tb">
+          <div class="pro"><span class="tag">SURVIVE ZONE (default)</span>Tolerates losing an availability zone. Keeps the standard 3× replication and low, single-region write latency. If a whole region dies, that database's data may go unavailable.<sup><a href="#r8">8</a></sup></div>
+          <div class="con"><span class="tag">SURVIVE REGION</span>Tolerates losing an entire region — requires 3+ regions and bumps replication from 3 to 5, placed <b>2+2+1</b> across three regions. Writes must now coordinate across 2 of 3 regions, so you pay cross-region write latency for that resilience.<sup><a href="#r8">8</a></sup></div>
+        </div>
+      </div>
+
+      <figure>
+        <p class="fig-tag">Figure 7 · SURVIVE REGION — the 2+2+1 replica spread</p>
+        <svg viewBox="0 0 720 250" role="img" aria-label="Five replicas spread two two one across three regions with the leaseholder in the home region">
+          <g font-family="'IBM Plex Mono',monospace">
+            <!-- region A home -->
+            <rect x="24" y="40" width="200" height="168" rx="8" fill="#0B1D25" stroke="#DE861C" stroke-width="1.6"/>
+            <text x="124" y="64" fill="#F0B458" font-size="12.5" text-anchor="middle" font-weight="600">region A · home</text>
+            <rect x="48" y="82" width="152" height="42" rx="6" fill="#123039" stroke="#DE861C" stroke-width="1.8"/>
+            <text x="124" y="102" fill="#F0B458" font-size="11.5" text-anchor="middle" font-weight="600">▲ leaseholder</text>
+            <text x="124" y="117" fill="#8FA6A6" font-size="9.5" text-anchor="middle">voting replica 1</text>
+            <rect x="48" y="134" width="152" height="42" rx="6" fill="#123039" stroke="#0E7C7B" stroke-width="1.4"/>
+            <text x="124" y="160" fill="#DCE8E6" font-size="11" text-anchor="middle">voting replica 2</text>
+
+            <!-- region B -->
+            <rect x="260" y="40" width="200" height="168" rx="8" fill="#0B1D25" stroke="#0E7C7B" stroke-width="1.4"/>
+            <text x="360" y="64" fill="#DCE8E6" font-size="12.5" text-anchor="middle">region B</text>
+            <rect x="284" y="82" width="152" height="42" rx="6" fill="#123039" stroke="#0E7C7B" stroke-width="1.4"/>
+            <text x="360" y="108" fill="#DCE8E6" font-size="11" text-anchor="middle">voting replica 3</text>
+            <rect x="284" y="134" width="152" height="42" rx="6" fill="#123039" stroke="#0E7C7B" stroke-width="1.4"/>
+            <text x="360" y="160" fill="#DCE8E6" font-size="11" text-anchor="middle">voting replica 4</text>
+
+            <!-- region C -->
+            <rect x="496" y="40" width="200" height="168" rx="8" fill="#0B1D25" stroke="#0E7C7B" stroke-width="1.4"/>
+            <text x="596" y="64" fill="#DCE8E6" font-size="12.5" text-anchor="middle">region C</text>
+            <rect x="520" y="82" width="152" height="42" rx="6" fill="#123039" stroke="#0E7C7B" stroke-width="1.4"/>
+            <text x="596" y="108" fill="#DCE8E6" font-size="11" text-anchor="middle">voting replica 5</text>
+            <text x="596" y="152" fill="#8FA6A6" font-size="9.5" text-anchor="middle">tie-breaker for</text>
+            <text x="596" y="166" fill="#8FA6A6" font-size="9.5" text-anchor="middle">cross-region quorum</text>
+          </g>
+          <text x="360" y="232" fill="#8FA6A6" font-size="11" text-anchor="middle" font-family="'IBM Plex Mono',monospace">5 replicas · 2+2+1 · any one region can vanish and a majority still survives</text>
+        </svg>
+        <figcaption>With region survival, a range's 5 voting replicas are spread <b>2+2+1</b>. Lose any single region and at least 3 replicas remain — still a majority — so the range stays available.<sup><a href="#r8">8</a></sup></figcaption>
+      </figure>
+
+      <h3>Table localities: put the leaseholder where the reads are</h3>
+      <p>A table (or even a single row) has a <strong>home region</strong> — the region where its leaseholder and voting replicas are placed. There are three localities:<sup><a href="#r9">9</a></sup></p>
+
+      <div class="tradeoff">
+        <div class="th">REGIONAL BY TABLE · REGIONAL BY ROW · GLOBAL</div>
+        <div class="tb">
+          <div class="pro"><span class="tag">REGIONAL BY TABLE</span>The whole table is homed in one region → low-latency reads &amp; writes there, stale reads elsewhere. Good default for data owned by one region.<sup><a href="#r9">9</a></sup></div>
+          <div class="con"><span class="tag">REGIONAL BY ROW</span>Each row's home region is set per-row → low-latency consistent reads &amp; writes wherever a row lives. Ideal for user data that's naturally partitioned by geography (data-residency friendly).<sup><a href="#r9">9</a></sup></div>
+        </div>
+      </div>
+
+      <h3>GLOBAL tables: consistent low-latency reads <em>everywhere</em></h3>
+      <p>Some tables are read constantly from every region but written rarely — reference data, config, product catalogs. For these, <strong>GLOBAL</strong> locality places the voting replicas in the primary region but adds <strong>non-voting replicas</strong> in every other region.<sup><a href="#r10">10</a></sup> Combined with a change to the write protocol, this lets <em>every</em> region serve <strong>consistent, present-time reads locally</strong> — the fast-read magic from §05 and §06, applied globally.</p>
+      <p>The trick is <strong>non-blocking transactions</strong>. Writes to a global table have their commit timestamp pushed slightly into the future, and the range publishes a closed timestamp in the <em>future</em>. A writer then does a brief <strong>commit-wait</strong> until the HLC catches up to that timestamp.<sup><a href="#r3">3</a></sup> The result: reads never block on writes and every follower can answer at present time. You trade a little write latency (the commit-wait) for globally fast, always-consistent reads.</p>
+
+      <div class="note"><span class="lbl">And the leaseholder follows the workload</span>
+        Independently of all this, CockroachDB tracks where a range's requests come from and can migrate the lease toward the region generating the most traffic — "follow-the-workload." So even without explicit locality settings, leases drift toward demand.<sup><a href="#r2">2</a></sup></div>
+    </section>
+
+    <!-- ============ 09 ============ -->
+    <section id="s9">
+      <p class="eyebrow"><span class="num">09</span> Backup, restore &amp; recovery</p>
+      <h2>Consistency you can put in a bucket</h2>
+      <p>Replication protects against machines failing. It does <em>not</em> protect against a bad migration, a fat-fingered <code>DELETE</code>, or a compliance auditor. That's what backups are for — and because CockroachDB is MVCC and timestamp-native, its backups are transactionally consistent snapshots taken at a single cluster-wide timestamp.<sup><a href="#r13">13</a></sup></p>
+
+      <h3>Full, incremental, and the chain</h3>
+      <p>A <strong>full backup</strong> captures everything at a timestamp. An <strong>incremental backup</strong> captures only what changed since the previous backup in its chain — cheaper and faster, but restorable only together with its base full backup.<sup><a href="#r12">12</a></sup> The typical production pattern is weekly (or daily) fulls with hourly incrementals.</p>
+
+      <h3>Revision history &amp; point-in-time restore</h3>
+      <p>Add <code>WITH revision_history</code> and a backup stores <em>every</em> MVCC revision within the GC window, not just the latest value.<sup><a href="#r13">13</a></sup> That unlocks <strong>point-in-time restore</strong>: you can <code>RESTORE … AS OF SYSTEM TIME '&lt;t&gt;'</code> to any instant covered by the backup's revision history — e.g. "the state 90 seconds before the bad deploy."<sup><a href="#r13">13</a></sup></p>
+
+      <div class="note"><span class="lbl">The GC-TTL trap</span>
+        Revision-history backups can only capture revisions that still exist. If your <strong>GC TTL</strong> (§07) is shorter than the gap between incremental backups, the revisions you wanted are garbage-collected before the backup runs — and the incremental fails. Rule of thumb: GC TTL ≥ your incremental interval, with headroom. Protected timestamps can pin the needed data so you can keep the GC TTL low.<sup><a href="#r12">12</a></sup></div>
+
+      <figure>
+        <p class="fig-tag">Figure 8 · a backup chain and a point-in-time restore</p>
+        <svg viewBox="0 0 720 210" role="img" aria-label="A full backup followed by incrementals with a point in time restore between two of them">
+          <g font-family="'IBM Plex Mono',monospace">
+            <line x1="40" y1="120" x2="680" y2="120" stroke="#8FA6A6" stroke-width="1.2"/>
+            <text x="40" y="150" fill="#8FA6A6" font-size="10">time →</text>
+            <!-- full -->
+            <circle cx="110" cy="120" r="12" fill="#DE861C"/>
+            <text x="110" y="96" fill="#F0B458" font-size="11" text-anchor="middle" font-weight="600">FULL</text>
+            <text x="110" y="150" fill="#8FA6A6" font-size="9.5" text-anchor="middle">Sun 00:00</text>
+            <!-- incrementals -->
+            <g fill="#0E7C7B">
+              <circle cx="250" cy="120" r="9"/><circle cx="390" cy="120" r="9"/><circle cx="530" cy="120" r="9"/><circle cx="640" cy="120" r="9"/>
+            </g>
+            <g fill="#8FA6A6" font-size="9.5" text-anchor="middle">
+              <text x="250" y="150">inc 01</text><text x="390" y="150">inc 02</text><text x="530" y="150">inc 03</text><text x="640" y="150">inc 04</text>
+            </g>
+            <g fill="#DCE8E6" font-size="9.5" text-anchor="middle"><text x="250" y="100">+Δ</text><text x="390" y="100">+Δ</text><text x="530" y="100">+Δ</text><text x="640" y="100">+Δ</text></g>
+            <!-- PITR marker -->
+            <line x1="455" y1="40" x2="455" y2="132" stroke="#C6413A" stroke-width="1.8" stroke-dasharray="4 3"/>
+            <rect x="386" y="18" width="138" height="24" rx="4" fill="#0B1D25" stroke="#C6413A" stroke-width="1.3"/>
+            <text x="455" y="34" fill="#C6413A" font-size="10.5" text-anchor="middle">RESTORE AS OF t</text>
+          </g>
+          <text x="360" y="192" fill="#8FA6A6" font-size="11" text-anchor="middle" font-family="'IBM Plex Mono',monospace">restore replays FULL + incrementals up to t, using revision history to land between backups</text>
+        </svg>
+        <figcaption>A restore always needs the <b>full</b> plus the incrementals up to the chosen backup; with revision history it can target an arbitrary moment <em>between</em> incrementals.<sup><a href="#r14">14</a></sup></figcaption>
+      </figure>
+
+      <h3>Restore is a distributed job — and it verifies itself</h3>
+      <p>A <code>RESTORE</code> spreads work across all nodes: restored ranges are handed to randomly chosen nodes, each range initially landing on one node and then replicating out.<sup><a href="#r14">14</a></sup> CockroachDB stores checksums with data on write and re-verifies them on read, so a restore validates integrity as it ingests — catching corruption in transit or at rest.<sup><a href="#r14">14</a></sup> Backups can also be <strong>encrypted</strong> (KMS or passphrase) and made <strong>locality-aware</strong>, so each node writes to the storage bucket matching its locality — handy for data residency and egress costs.<sup><a href="#r45">45</a></sup></p>
+
+      <div class="note"><span class="lbl">Two constraints worth remembering</span>
+        You can't restore an incremental without its full backup, and you can't restore a multi-region database into a single-region one. Restores also won't overwrite an object that already has data — restore is additive, not a destructive overwrite.<sup><a href="#r14">14</a></sup></div>
+    </section>
+
+    <!-- ============ 10 ============ -->
+    <section id="s10">
+      <p class="eyebrow"><span class="num">10</span> Putting it together</p>
+      <h2>Why the whole thing stays consistent</h2>
+      <p>Trace a single write one more time, now that every layer has a name:</p>
+      <ol>
+        <li>The <strong>SQL layer</strong> lowers your statement to key–value operations.<sup><a href="#r6">6</a></sup></li>
+        <li>The <strong>transaction layer</strong> stamps it with an HLC timestamp, lays down write intents, and enforces isolation via latches, the lock table, and the timestamp cache.<sup><a href="#r3">3</a></sup></li>
+        <li>The <strong>distribution layer</strong> routes each intent to the right range via the meta index and DistSender.<sup><a href="#r4">4</a></sup></li>
+        <li>The <strong>replication layer</strong> commits each intent only once a Raft <strong>quorum</strong> agrees — so a majority always carries the truth, even through failures.<sup><a href="#r2">2</a></sup></li>
+        <li>Parallel commits flip the transaction to <em>implicitly committed</em> in a single consensus round; the <strong>storage layer</strong> persists it in Pebble's LSM.<sup><a href="#r5">5</a></sup></li>
+      </ol>
+      <p>Consistency emerges from the interlock of three ideas: <strong>quorum consensus</strong> guarantees a majority always holds committed data; <strong>MVCC + HLC timestamps</strong> give every transaction a place in a single global order; and the <strong>timestamp cache + read refreshing</strong> enforce that order even under concurrency. The clock-offset self-crash is the safety valve that keeps the timestamp story honest.</p>
+
+      <p>And the geo-distribution story is really just <em>replica placement</em> layered on top: survival goals decide how many replicas and how far apart; table localities decide where the leaseholder sits; non-voting replicas and closed timestamps let distant regions read locally without dragging every write across an ocean. Same machinery, aimed at latency instead of durability.</p>
+
+      <div class="note"><span class="lbl">The honest tradeoffs</span>
+        CockroachDB chooses consistency (CP), so severe partitions can make some ranges temporarily unavailable rather than serve stale data. Its serializable default can surface as retry errors under contention — a feature, not a bug, but one your application must handle. And global strong consistency has an irreducible cost: at least one WAN round trip (or a commit-wait) for writes that must be durable across regions. What CockroachDB offers is not "no tradeoffs," but tradeoffs you can <em>place</em> deliberately, table by table.<sup><a href="#r7">7</a></sup></div>
+    </section>
+
+    </div><!-- /.col -->
+  </main>
+</div>
+
+<!-- ================= REFERENCES ================= -->
+<div class="refs" id="refs">
+  <div class="colophon">
+    <p class="eyebrow" style="color:var(--amber-soft)"><span class="num" style="color:var(--amber)">—</span> Sources</p>
+    <h2>Where every claim comes from</h2>
+    <p style="color:var(--on-dark-soft); font-family:var(--body); font-size:15px; max-width:60ch;">All architectural detail is drawn from Cockroach Labs' own documentation (v26.2 stable at time of writing), the peer-reviewed SIGMOD 2020 paper, the public design document, and the Pebble source repository. Version-specific numbers (default range size, lease type, replica counts) reflect the current stable release and are configurable.</p>
+    <ol>
+      <li id="r1"><a href="https://www.cockroachlabs.com/docs/stable/architecture/overview" target="_blank" rel="noopener">Cockroach Labs — Architecture Overview</a></li>
+      <li id="r2"><a href="https://www.cockroachlabs.com/docs/stable/architecture/replication-layer" target="_blank" rel="noopener">Cockroach Labs — Replication Layer (Raft, leases, leader leases, snapshots, non-voting replicas)</a></li>
+      <li id="r3"><a href="https://www.cockroachlabs.com/docs/stable/architecture/transaction-layer" target="_blank" rel="noopener">Cockroach Labs — Transaction Layer (MVCC, HLC, intents, isolation, pipelining, parallel commits, closed timestamps, non-blocking txns)</a></li>
+      <li id="r4"><a href="https://www.cockroachlabs.com/docs/stable/architecture/distribution-layer" target="_blank" rel="noopener">Cockroach Labs — Distribution Layer (monolithic map, ranges, meta index, gossip, DistSender)</a></li>
+      <li id="r5"><a href="https://www.cockroachlabs.com/docs/stable/architecture/storage-layer" target="_blank" rel="noopener">Cockroach Labs — Storage Layer (Pebble, LSM, SSTs, MVCC, GC, block cache)</a></li>
+      <li id="r6"><a href="https://www.cockroachlabs.com/docs/stable/architecture/sql-layer" target="_blank" rel="noopener">Cockroach Labs — SQL Layer (parser, optimizer, DistSQL, gateway node)</a></li>
+      <li id="r7"><a href="https://www.cockroachlabs.com/docs/stable/multiregion-overview" target="_blank" rel="noopener">Cockroach Labs — Multi-Region Capabilities Overview</a></li>
+      <li id="r8"><a href="https://www.cockroachlabs.com/docs/stable/multiregion-survival-goals" target="_blank" rel="noopener">Cockroach Labs — Multi-Region Survival Goals (ZONE vs REGION, 2+2+1)</a></li>
+      <li id="r9"><a href="https://www.cockroachlabs.com/docs/stable/table-localities" target="_blank" rel="noopener">Cockroach Labs — Table Localities (regional, regional-by-row, global)</a></li>
+      <li id="r10"><a href="https://www.cockroachlabs.com/blog/under-the-hood-multi-region/" target="_blank" rel="noopener">Cockroach Labs blog — Under the hood: multi-region &amp; GLOBAL tables</a></li>
+      <li id="r11"><a href="https://www.cockroachlabs.com/blog/parallel-commits/" target="_blank" rel="noopener">Cockroach Labs blog — Parallel Commits: an atomic commit protocol</a></li>
+      <li id="r12"><a href="https://www.cockroachlabs.com/docs/stable/take-full-and-incremental-backups" target="_blank" rel="noopener">Cockroach Labs — Take Full and Incremental Backups (GC TTL interplay)</a></li>
+      <li id="r13"><a href="https://www.cockroachlabs.com/docs/stable/take-backups-with-revision-history-and-restore-from-a-point-in-time" target="_blank" rel="noopener">Cockroach Labs — Revision-history backups &amp; point-in-time restore</a></li>
+      <li id="r14"><a href="https://www.cockroachlabs.com/docs/stable/restore" target="_blank" rel="noopener">Cockroach Labs — RESTORE (distributed restore, checksums, constraints)</a></li>
+      <li id="r15"><a href="https://rcs.uwaterloo.ca/~ali/cs854-f23/papers/cockroachdb.pdf" target="_blank" rel="noopener">Taft et al., “CockroachDB: The Resilient Geo-Distributed SQL Database,” SIGMOD 2020</a></li>
+      <li id="r16"><a href="https://github.com/cockroachdb/pebble" target="_blank" rel="noopener">cockroachdb/pebble — storage engine (default since v20.2)</a></li>
+      <li id="r17"><a href="https://github.com/cockroachdb/cockroach/blob/master/docs/design.md" target="_blank" rel="noopener">cockroachdb/cockroach — design.md (goals: scalability, consistency, survivability)</a></li>
+      <li id="r45"><a href="https://www.cockroachlabs.com/docs/cockroachcloud/backup-and-restore-overview" target="_blank" rel="noopener">Cockroach Labs — Backup &amp; Restore Overview (encrypted, locality-aware, PITR)</a></li>
+    </ol>
+    <p class="disclaim">Written as a technical explainer, not official documentation. CockroachDB internals evolve between releases; for production decisions, verify against the docs for your exact version. Prepared July 2026 against the v26.2 stable docs.</p>
+  </div>
+</div>
+
+</body>
+</html>
